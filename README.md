@@ -1,3 +1,9 @@
+<!--
+목적: 개발 환경과 스키마 적용·검증 방법을 안내한다.
+대상: 프로젝트 개발자.
+관리: 실행 방법과 구현 상태 변경 시 함께 갱신한다.
+-->
+
 # Ubique Prayer Backend
 
 유비크 기도 서비스의 Spring Boot 기반 백엔드 프로젝트이다.
@@ -174,7 +180,7 @@ HTTP 200 응답과 `"status":"UP"`을 확인한다.
 docker compose logs --tail=100 backend
 ```
 
-현재는 업무용 SQL이 없으므로 Flyway 마이그레이션 개수가 0으로 표시되는 것이 정상이다.
+최초 시작 시 Flyway가 `V1__initial_schema.sql`로 11개 업무 테이블과 초기 역할을 생성한다.
 실행에 실패하면 로그와 `docker compose ps -a`를 확인한다.
 `port is already allocated` 오류가 발생하면 `.env`의 `BACKEND_PORT`와 해당 포트를 사용 중인 프로세스를 확인한다.
 
@@ -234,10 +240,9 @@ Flyway와 PostgreSQL 지원 모듈은 Spring Boot BOM이 버전을 관리한다.
 서버를 시작하면 `src/main/resources/db/migration`의 버전 SQL을 확인하고
 미적용 파일을 JPA 초기화 전에 실행한다.
 
-현재는 ERD 확정 전이므로 업무 테이블을 생성하는 SQL이 없는 상태이다.
-Flyway 관리 테이블인 `flyway_schema_history`만 준비하며,
-업무용 첫 SQL은 ERD에 맞춰 `V1__initial_schema.sql`로 추가한다.
-서버 시작 시 마이그레이션 파일이 없다는 로그가 표시될 수 있으며, 초기 구성 단계에서는 정상이다.
+`V1__initial_schema.sql`이 소셜 로그인·조직 통합·기도글 단일 공개 범위의 11개 테이블을 생성한다.
+세부 구현 범위와 미결정 정책은 [DB 명세](docs/database.md)의 프로젝트 반영 범위를 따른다.
+기존 DB에 같은 이름의 수동 테이블이 있다면 자동 baseline이나 삭제를 하지 않고 먼저 이력을 확인한다.
 
 현재 설정은 다음과 같다.
 
@@ -258,7 +263,7 @@ FROM flyway_schema_history
 ORDER BY installed_rank;
 ```
 
-첫 업무 마이그레이션을 추가하기 전에는 이력 조회 결과가 비어 있는 것이 정상이다.
+정상 적용 후 버전 `1`의 성공 이력을 확인한다.
 파일 이름과 작성 규칙은 `src/main/resources/db/migration/README.md`에 정리되어 있다.
 이미 적용한 SQL은 유지하고 변경 사항을 새 버전 파일로 추가한다.
 
@@ -358,7 +363,7 @@ GitHub 호스팅 Linux 러너의 Docker를 사용한다. 개인 `.env` 파일이
 
 로컬 환경 설정에는 기본 실행 환경, DB·Flyway 연동, Docker 구성, 테스트용 DB 분리, 공통 라이브러리 설정과 CI 파일 준비가 포함된다.
 GitHub CI의 첫 실행 확인은 푸시 후 진행한다.
-ERD 기반 업무 마이그레이션, 로그인·JWT, 업무 API와 클라우드 배포는 후속 기능·배포 작업이다.
+최초 업무 스키마는 포함되어 있다. 로그인·JWT, 업무 API와 클라우드 배포는 후속 작업이다.
 
 ## macOS에서 한글 경로 관련 오류가 발생할 때
 

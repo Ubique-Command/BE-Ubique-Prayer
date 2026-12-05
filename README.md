@@ -180,7 +180,7 @@ HTTP 200 응답과 `"status":"UP"`을 확인한다.
 docker compose logs --tail=100 backend
 ```
 
-최초 시작 시 Flyway가 `V1__initial_schema.sql`로 11개 업무 테이블과 초기 역할을 생성한다.
+최초 시작 시 Flyway가 V1로 11개 업무 테이블과 초기 역할을 생성하고 V2로 기도 화면용 구조를, V3로 사역팀 역할을 추가한다.
 실행에 실패하면 로그와 `docker compose ps -a`를 확인한다.
 `port is already allocated` 오류가 발생하면 `.env`의 `BACKEND_PORT`와 해당 포트를 사용 중인 프로세스를 확인한다.
 
@@ -263,7 +263,7 @@ FROM flyway_schema_history
 ORDER BY installed_rank;
 ```
 
-정상 적용 후 버전 `1`의 성공 이력을 확인한다.
+정상 적용 후 버전 `1`, `2`, `3`의 성공 이력을 확인한다.
 파일 이름과 작성 규칙은 `src/main/resources/db/migration/README.md`에 정리되어 있다.
 이미 적용한 SQL은 유지하고 변경 사항을 새 버전 파일로 추가한다.
 

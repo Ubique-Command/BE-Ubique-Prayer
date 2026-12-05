@@ -77,8 +77,8 @@ class PrayerApplicationTests {
 	}
 
 	@Test
-	void initialMigrationCreatesOnlyTheUnifiedBusinessTables() {
-		assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("1");
+	void migrationsCreateTheUnifiedBusinessTablesAndPrayerFeatures() {
+		assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
 		assertThat(jdbc.queryForList("""
 			SELECT table_name FROM information_schema.tables
 			WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
@@ -86,7 +86,7 @@ class PrayerApplicationTests {
 			""", String.class)).containsExactlyInAnyOrder(
 			"users", "social_accounts", "roles", "user_roles", "clergy_profiles",
 			"community_units", "unit_memberships", "prayer_posts", "prayer_comments",
-			"prayer_reactions", "refresh_tokens");
+			"prayer_reactions", "refresh_tokens", "prayer_post_categories", "prayer_hearts", "prayer_updates");
 	}
 
 	@Test
@@ -120,9 +120,9 @@ class PrayerApplicationTests {
 
 				try (var statement = connection.createStatement()) {
 					statement.executeUpdate("""
-						INSERT INTO prayer_posts(author_id, title, content, visibility, target_unit_id)
-						VALUES (-1, 'private', 'test', 'PRIVATE', NULL),
-						       (-1, 'members', 'test', 'UNIT_MEMBERS', -1)
+						INSERT INTO prayer_posts(author_id, title, content, visibility, target_unit_id, ends_on)
+						VALUES (-1, 'private', 'test', 'PRIVATE', NULL, CURRENT_DATE),
+						       (-1, 'members', 'test', 'UNIT_MEMBERS', -1, CURRENT_DATE)
 						""");
 					statement.executeUpdate("""
 						INSERT INTO unit_memberships(unit_id, user_id) VALUES (-1, -1)
@@ -148,12 +148,12 @@ class PrayerApplicationTests {
 					VALUES ('CELL', 'missing category', 'ACTIVE')
 					""", "23514");
 				assertRejected(connection, """
-					INSERT INTO prayer_posts(author_id, title, content, visibility)
-					VALUES (-1, 'test', 'test', 'UNIT_MEMBERS')
+					INSERT INTO prayer_posts(author_id, title, content, visibility, ends_on)
+					VALUES (-1, 'test', 'test', 'UNIT_MEMBERS', CURRENT_DATE)
 					""", "23514");
 				assertRejected(connection, """
-					INSERT INTO prayer_posts(author_id, title, content, visibility)
-					VALUES (-1, 'test', 'test', 'INTERCESSION')
+					INSERT INTO prayer_posts(author_id, title, content, visibility, ends_on)
+					VALUES (-1, 'test', 'test', 'INTERCESSION', CURRENT_DATE)
 					""", "23514");
 				assertRejected(connection, """
 					UPDATE users SET base_role_id = (SELECT role_id FROM roles WHERE code = 'CELL_LEADER')

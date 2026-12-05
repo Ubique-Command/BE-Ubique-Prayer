@@ -307,11 +307,11 @@ Docker가 중지되어 있으면 테스트가 실패한다. Docker Desktop을 �
 
 `config/SecurityConfig.java`에서 GET 상태 확인(`/actuator/health`, 하위 경로),
 OpenAPI(`/v3/api-docs`, 하위 경로, YAML), Swagger UI 조회를 허용한다.
-그 외의 요청은 기본적으로 차단한다. 인증되지 않은 사용자가 비공개 경로에 접근하면 HTTP 401로 응답한다.
-현재는 로그인·JWT·사용자 인증 제공자가 없는 상태이며, Spring Boot의 기본 사용자 자동 생성도 비활성화되어 있다.
+`/api/prayers`와 하위 경로는 인증을 요구하며, 그 외의 요청은 기본적으로 차단한다. 인증되지 않은 사용자가 비공개 경로에 접근하면 HTTP 401로 응답한다.
+현재 소셜 로그인·토큰 발급 기능은 없으며 서비스 JWT 검증은 PRAYER_AUTH_ENABLED와 공개 키·issuer·audience 설정으로 활성화한다. Spring Boot의 기본 사용자 자동 생성도 비활성화되어 있다.
 폼 로그인·HTTP Basic·로그아웃·요청 캐시는 비활성화되어 있으며, 세션을 사용하지 않는다.
 CSRF 기본 보호는 유지한다.
-인증 기능을 구현할 때 `anyRequest().denyAll()`을 도메인별 권한 규칙으로 교체한다.
+기도 API 경로에는 인증 필수 규칙을 적용하고 나머지 경로의 denyAll은 유지한다.
 
 ### Jakarta Validation
 

@@ -43,7 +43,7 @@ PEM은 X.509 공개 키(`BEGIN PUBLIC KEY`)다. 서명·issuer·audience·만료
 
 `PRAYER_INTERCESSION_UNIT_ID` 미설정/비활성/잘못된 조직 유형이면 options의 `intercessionAvailable=false`, 중보기도 저장은 `409 INTERCESSION_NOT_CONFIGURED`다. 클라이언트가 임의 수신 팀을 지정하지 않는다.
 
-CORS는 `PRAYER_CORS_ALLOWED_ORIGINS`의 명시적 origin 목록으로 설정한다(기본 빈 목록). 로컬 프론트 연동 시 localhost:3000/127.0.0.1:3000을 명시적으로 설정할 수 있다. 배포 도메인은 별도 설정해야 한다.
+CORS는 `PRAYER_CORS_ALLOWED_ORIGINS`의 명시적 origin 목록으로 설정한다(기본 빈 목록). 로컬 실행은 [로컬 연동 환경](local-development.md)의 compose.dev.yaml에서 localhost:3000/127.0.0.1:3000을 허용한다. 배포 도메인은 별도 설정해야 한다.
 
 ## 엔드포인트
 

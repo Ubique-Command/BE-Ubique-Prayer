@@ -1,0 +1,12 @@
+# Local API integration only; keep the private signing key on the host.
+services:
+  backend:
+    environment:
+      PRAYER_AUTH_ENABLED: "true"
+      PRAYER_AUTH_PUBLIC_KEY_LOCATION: file:/app/devkeys/jwt-public.pem
+      PRAYER_AUTH_ISSUER: http://localhost:8080
+      PRAYER_AUTH_AUDIENCE: ubique-prayer-local
+      PRAYER_CORS_ALLOWED_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      PRAYER_INTERCESSION_UNIT_ID: "900003"
+    volumes:
+      - ./.local/jwt-public.pem:/app/devkeys/jwt-public.pem:ro

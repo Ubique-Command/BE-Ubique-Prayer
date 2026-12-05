@@ -15,10 +15,18 @@
 | --- | --- |
 | [README](README.md) | 현재 개발 환경과 실행·테스트 방법 |
 | [설계 기록](docs/design.md) | 대화로 결정한 요구사항·아키텍처, 제안과 미결정 정책 |
-| [DB 상세 명세](docs/database.md) | 11개 테이블의 필드·관계·제약, 인증 흐름과 검토 항목 |
+| [DB 상세 명세](docs/database.md) | V1 테이블의 필드·관계·제약, 인증 흐름과 검토 항목 |
 | [AI 공통 개발 규칙](AGENTS.md) | AI 코딩 도구가 작업할 때 준수할 공통 원칙 |
 
 설계 문서의 확정 여부와 실제 구현 상태는 구분한다. 설계 변경 시 관련 코드·마이그레이션과 문서를 함께 갱신한다.
+
+## 로컬 프론트 연동
+
+DB·백엔드 실행, CORS와 로컬 개발용 JWT·예시 데이터는 [로컬 연동 안내](docs/local-development.md)를 따른다.
+
+## 기도 화면 API
+
+목록·작성·수정·상세·기도하기·받은 마음·응답/근황 API와 V2·V3 마이그레이션을 추가했다. API 계약, JWT 공개 키 및 중보기도 수신 팀 설정, 최신 권한 정책과 FE 변환 규칙은 [기도 API 명세](docs/prayer-api.md)를 따른다. FE 기도 화면의 실제 API 연동을 완료했으며 개발 계정과 실행 방법은 FE/docs/api-integration.md를 따른다. 소셜 로그인·토큰 발급은 아직 없다.
 
 ## 개발 환경
 
@@ -180,7 +188,7 @@ HTTP 200 응답과 `"status":"UP"`을 확인한다.
 docker compose logs --tail=100 backend
 ```
 
-최초 시작 시 Flyway가 `V1__initial_schema.sql`로 11개 업무 테이블과 초기 역할을 생성한다.
+최초 시작 시 Flyway가 V1로 11개 업무 테이블과 초기 역할을 생성하고, V2로 기도 화면용 필드와 3개 테이블을 추가하고 V3로 팀장·부팀장 역할을 추가한다.
 실행에 실패하면 로그와 `docker compose ps -a`를 확인한다.
 `port is already allocated` 오류가 발생하면 `.env`의 `BACKEND_PORT`와 해당 포트를 사용 중인 프로세스를 확인한다.
 
@@ -240,7 +248,7 @@ Flyway와 PostgreSQL 지원 모듈은 Spring Boot BOM이 버전을 관리한다.
 서버를 시작하면 `src/main/resources/db/migration`의 버전 SQL을 확인하고
 미적용 파일을 JPA 초기화 전에 실행한다.
 
-`V1__initial_schema.sql`이 소셜 로그인·조직 통합·기도글 단일 공개 범위의 11개 테이블을 생성한다.
+`V1__initial_schema.sql`이 소셜 로그인·조직 통합·기도글 단일 공개 범위의 11개 테이블을 생성한다. V2가 기도 화면용 구조를 추가하고 V3가 사역팀 역할을 추가한다.
 세부 구현 범위와 미결정 정책은 [DB 명세](docs/database.md)의 프로젝트 반영 범위를 따른다.
 기존 DB에 같은 이름의 수동 테이블이 있다면 자동 baseline이나 삭제를 하지 않고 먼저 이력을 확인한다.
 
@@ -263,7 +271,7 @@ FROM flyway_schema_history
 ORDER BY installed_rank;
 ```
 
-정상 적용 후 버전 `1`의 성공 이력을 확인한다.
+정상 적용 후 버전 `1`, `2`, `3`의 성공 이력을 확인한다.
 파일 이름과 작성 규칙은 `src/main/resources/db/migration/README.md`에 정리되어 있다.
 이미 적용한 SQL은 유지하고 변경 사항을 새 버전 파일로 추가한다.
 
@@ -307,11 +315,11 @@ Docker가 중지되어 있으면 테스트가 실패한다. Docker Desktop을 �
 
 `config/SecurityConfig.java`에서 GET 상태 확인(`/actuator/health`, 하위 경로),
 OpenAPI(`/v3/api-docs`, 하위 경로, YAML), Swagger UI 조회를 허용한다.
-그 외의 요청은 기본적으로 차단한다. 인증되지 않은 사용자가 비공개 경로에 접근하면 HTTP 401로 응답한다.
-현재는 로그인·JWT·사용자 인증 제공자가 없는 상태이며, Spring Boot의 기본 사용자 자동 생성도 비활성화되어 있다.
+`/api/prayers`와 하위 경로는 인증을 요구하며, 그 외의 요청은 기본적으로 차단한다. 인증되지 않은 사용자가 비공개 경로에 접근하면 HTTP 401로 응답한다.
+현재 소셜 로그인·토큰 발급 기능은 없으며 JWT 검증은 공개 키 설정 시 활성화된다. Spring Boot의 기본 사용자 자동 생성도 비활성화되어 있다.
 폼 로그인·HTTP Basic·로그아웃·요청 캐시는 비활성화되어 있으며, 세션을 사용하지 않는다.
 CSRF 기본 보호는 유지한다.
-인증 기능을 구현할 때 `anyRequest().denyAll()`을 도메인별 권한 규칙으로 교체한다.
+기도 API에는 인증 규칙을 적용했다. 나머지 경로는 `anyRequest().denyAll()`을 유지한다.
 
 ### Jakarta Validation
 
@@ -363,7 +371,7 @@ GitHub 호스팅 Linux 러너의 Docker를 사용한다. 개인 `.env` 파일이
 
 로컬 환경 설정에는 기본 실행 환경, DB·Flyway 연동, Docker 구성, 테스트용 DB 분리, 공통 라이브러리 설정과 CI 파일 준비가 포함된다.
 GitHub CI의 첫 실행 확인은 푸시 후 진행한다.
-최초 업무 스키마는 포함되어 있다. 로그인·JWT, 업무 API와 클라우드 배포는 후속 작업이다.
+V1·V2 업무 스키마와 기도 API가 포함되어 있다. 소셜 로그인·토큰 발급/갱신과 클라우드 배포 검증은 후속 작업이다.
 
 ## macOS에서 한글 경로 관련 오류가 발생할 때
 

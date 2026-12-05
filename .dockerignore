@@ -13,3 +13,6 @@ build
 **/*.log
 .codex
 .agents
+
+# Local signing keys and bearer tokens must never enter the build context.
+.local

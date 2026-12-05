@@ -7,7 +7,10 @@
 # Flyway 마이그레이션 작성 안내
 
 이 폴더에는 DB 스키마를 변경하는 버전별 SQL 파일을 추가합니다.
-`V1__initial_schema.sql`은 최신 조직 통합 명세의 11개 업무 테이블과 초기 역할을 생성합니다.
+`V1__initial_schema.sql`은 조직 통합 명세의 11개 업무 테이블과 초기 역할을 생성합니다.
+`V2__prayer_screen_features.sql`은 기도 화면용 필드·날짜별 기도 PK와 카테고리·받은 마음·응답/근황 테이블을 추가합니다.
+`V3__ministry_leader_roles.sql`은 확정된 팀장·부팀장 역할을 추가합니다.
+최신 API 정책과 데이터 보존 방식은 [기도 API 명세](../../../../../docs/prayer-api.md)를 확인합니다.
 미결정 정책과 서비스 검증이 필요한 항목은 [DB 상세 명세](../../../../../docs/database.md)를 확인합니다.
 
 ## 파일 이름
@@ -44,4 +47,4 @@ FROM flyway_schema_history
 ORDER BY installed_rank;
 ```
 
-정상 적용 후 버전 `1`의 성공 이력을 확인합니다.
+정상 적용 후 버전 `1`, `2`, `3`의 성공 이력을 확인합니다.

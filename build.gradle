@@ -23,9 +23,25 @@ dependencies {
 	implementation 'org.springframework.boot:spring-boot-starter-webmvc'
 	implementation 'org.springframework.boot:spring-boot-starter-security'
 	implementation 'org.springframework.boot:spring-boot-starter-validation'
+
+	// auth
+	// Spring Security
+	implementation 'org.springframework.boot:spring-boot-starter-security'
+	// OAuth2 Client
+	implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
+	implementation 'org.springframework.boot:spring-boot-starter-oauth2-resource-server'
+	// REST API 호출 및 JSON 처리
+	implementation 'org.springframework.boot:spring-boot-starter-web'
+	// Validation
+	implementation 'org.springframework.boot:spring-boot-starter-validation'
+
 	implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.1.1'
-	implementation 'org.springframework.boot:spring-boot-starter-data-jpa' // JPA·PostgreSQL 추가
-	runtimeOnly 'org.postgresql:postgresql'									// JPA·PostgreSQL 추가
+	implementation 'org.projectlombok:lombok:1.18.30'
+	// JPA·PostgreSQL 추가
+	implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+	runtimeOnly 'org.postgresql:postgresql'
+	// redis 추가
+	implementation 'org.springframework.boot:spring-boot-starter-data-redis'
 
 	implementation 'org.springframework.boot:spring-boot-starter-flyway'
 	runtimeOnly 'org.flywaydb:flyway-database-postgresql'
@@ -39,4 +55,12 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+tasks.withType(JavaCompile).configureEach {
+	options.encoding = 'UTF-8'
+}
+
+tasks.named('bootRun') {
+	jvmArgs '-Dfile.encoding=UTF-8'
 }

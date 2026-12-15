@@ -25,11 +25,7 @@ public class CommunityUnitController {
 
     @GetMapping("/cells")
     public ResponseEntity<List<CommunityUnitOptionResponse>> getActiveCells() {
-        log.debug("CommunityUnitController.getActiveCells start");
-
         List<CommunityUnitOptionResponse> responses = communityUnitService.getActiveCells();
-
-        log.debug("CommunityUnitController.getActiveCells end {}", responses);
 
         return ResponseEntity.ok(responses);
     }

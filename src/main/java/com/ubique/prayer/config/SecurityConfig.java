@@ -2,16 +2,26 @@ package com.ubique.prayer.config;
 
 import java.util.List;
 
+import com.ubique.prayer.auth.oauth.KakaoOAuth2User;
+import com.ubique.prayer.auth.oauth.KakaoOAuth2UserService;
+import com.ubique.prayer.auth.service.AuthService;
+import com.ubique.prayer.auth.service.JwtTokenService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
+import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -20,9 +30,18 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            ClientRegistrationRepository clientRegistrationRepository,
+            KakaoOAuth2UserService kakaoOAuth2UserService,
+            AuthService authService,
+            JwtTokenService jwtTokenService,
+            @Value("${app.frontend.base-url}") String frontendBaseUrl
+    ) throws Exception {
+        String frontendUrl = frontendBaseUrl.replaceAll("/+$", "");
         http
             .cors(Customizer.withDefaults())
+            .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(authorize -> authorize
                 .requestMatchers(HttpMethod.GET,
                     "/actuator/health",
@@ -35,19 +54,58 @@ public class SecurityConfig {
                     "/v3/api-docs/**",
                     "/v3/api-docs.yaml",
                     "/swagger-ui.html",
-                    "/swagger-ui/**"
+                    "/swagger-ui/**",
+                    "/api/auth/dev/signup-ticket"
                 ).permitAll()
-                .anyRequest().denyAll())
+                .requestMatchers(HttpMethod.POST, "/api/auth/signup-profile", "/api/auth/signup", "/api/auth/refresh").permitAll()
+                .anyRequest().authenticated())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(AbstractHttpConfigurer::disable)
+            .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt ->
+                jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())
+            ))
             .oauth2Login(oauth2 -> oauth2
+                // 카카오 응답을 KakaoOAuth2User로 변환
+                .userInfoEndpoint(userInfo -> userInfo.userService(kakaoOAuth2UserService))
+                // OAuth 인증을 시작하는 주소와 인가 요청 방식을 설정
+                .authorizationEndpoint(authorization -> authorization
+                    .authorizationRequestResolver(
+                        kakaoAuthorizationRequestResolver(clientRegistrationRepository)
+                    )
+                )
+                // 카카오 인증과 사용자 정보 조회 성공
                 .successHandler((request, response, authentication) -> {
-                    System.out.println("Kakao OAuth2 login success");
-                    response.sendRedirect("http://localhost:3000/signup");
+                    KakaoOAuth2User kakaoUser = (KakaoOAuth2User) authentication.getPrincipal();
+                    AuthService.KakaoLoginDecision decision =
+                        authService.processKakaoLogin(kakaoUser.userInfo());
+
+                    var session = request.getSession(false);
+                    if (session != null) {
+                        session.invalidate();
+                    }
+
+                    // 신규 회원인 경우 - 약관동의 화면으로 redirect
+                    if (decision.signupRequired()) {
+                        response.sendRedirect(
+                            frontendUrl + "/consent#signupTicket=" + decision.signupTicket()
+                        );
+                        return;
+                    }
+                    // 기존 회원인 경우
+                    else {
+                        // JWT Token 발급
+                        JwtTokenService.IssuedTokens tokens = jwtTokenService.issueForUser(decision.userId());
+                        response.addHeader("Set-Cookie", jwtTokenService.refreshCookie(tokens.refreshToken()));
+                        response.sendRedirect(frontendUrl + "/home#accessToken=" + tokens.accessToken());
+                    }
                 })
                 .failureHandler((request, response, exception) -> {
                     System.err.println("Kakao OAuth2 login failed: " + exception.getMessage());
-                    response.sendRedirect("http://localhost:3000/login?error=kakao");
+                    var session = request.getSession(false);
+                    if (session != null) {
+                        session.invalidate();
+                    }
+                    response.sendRedirect(frontendUrl + "/?error=kakao");
                 })
             )
             .formLogin(AbstractHttpConfigurer::disable)
@@ -59,15 +117,47 @@ public class SecurityConfig {
     }
 
     @Bean
-    CorsConfigurationSource corsConfigurationSource() {
+    CorsConfigurationSource corsConfigurationSource(@Value("${app.frontend.base-url}") String frontendBaseUrl) {
+        String frontendOrigin = frontendBaseUrl.replaceAll("/+$", "");
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(List.of("http://localhost:3000"));
+        configuration.setAllowedOrigins(List.of(frontendOrigin));
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-        configuration.setAllowCredentials(false);
+        configuration.setAllowCredentials(true);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", configuration);
         return source;
     }
+
+
+    private JwtAuthenticationConverter jwtAuthenticationConverter() {
+        JwtGrantedAuthoritiesConverter authoritiesConverter = new JwtGrantedAuthoritiesConverter();
+        authoritiesConverter.setAuthoritiesClaimName("authorities");
+        authoritiesConverter.setAuthorityPrefix("");
+        JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
+        converter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
+        return converter;
+    }
+    private OAuth2AuthorizationRequestResolver kakaoAuthorizationRequestResolver(
+            ClientRegistrationRepository clientRegistrationRepository
+    ) {
+        var resolver = new DefaultOAuth2AuthorizationRequestResolver(
+            clientRegistrationRepository,
+            "/oauth2/authorization"
+        );
+        resolver.setAuthorizationRequestCustomizer(builder ->
+            builder.authorizationRequestUri(uriBuilder ->
+                uriBuilder.queryParam("prompt", "login").build()
+            )
+        );
+        return resolver;
+    }
 }
+
+
+
+
+
+
+

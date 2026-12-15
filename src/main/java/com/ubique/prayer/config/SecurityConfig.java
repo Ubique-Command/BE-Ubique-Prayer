@@ -7,6 +7,12 @@ import com.ubique.prayer.auth.oauth.KakaoOAuth2UserService;
 import com.ubique.prayer.auth.service.AuthService;
 import com.ubique.prayer.auth.service.JwtTokenService;
 import org.springframework.context.annotation.Bean;
+import org.springframework.security.config.Customizer;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import com.ubique.prayer.prayer.PrayerPrincipal;
+import java.util.List;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpMethod;
@@ -57,7 +63,7 @@ public class SecurityConfig {
                     "/swagger-ui/**",
                     "/api/auth/dev/signup-ticket"
                 ).permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/signup-profile", "/api/auth/signup", "/api/auth/refresh").permitAll()
+                .requestMatchers(HttpMethod.POST, "/api/auth/signup-profile", "/api/auth/signup", "/api/auth/refresh", "/api/prayers", "/api/prayers/**").permitAll()
                 .anyRequest().authenticated())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(AbstractHttpConfigurer::disable)

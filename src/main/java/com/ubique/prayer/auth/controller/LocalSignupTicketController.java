@@ -30,7 +30,9 @@ public class LocalSignupTicketController {
                 "local-test-" + testId,
                 "테스트 사용자",
                 "010-1234-5678",
-                "local-" + testId + "@example.com"
+                "local-" + testId + "@example.com",
+                "1990",
+                "0515"
         ));
         return ResponseEntity.status(HttpStatus.FOUND)
                 .header(HttpHeaders.LOCATION, "http://localhost:3000/consent#signupTicket=" + ticket)

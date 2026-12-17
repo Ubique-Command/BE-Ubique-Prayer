@@ -7,7 +7,9 @@ public record KakaoUserInfo(
         String providerUserId,
         String name,
         String phoneNumber,
-        String email
+        String email,
+        String birthYear,
+        String birthday
 ) {
     public static KakaoUserInfo from(Map<String, Object> attributes) {
         Object rawId = attributes.get("id");
@@ -19,7 +21,9 @@ public record KakaoUserInfo(
                 String.valueOf(rawId),
                 stringValue(account.get("name")),
                 stringValue(account.get("phone_number")),
-                stringValue(account.get("email"))
+                stringValue(account.get("email")),
+                stringValue(account.get("birthyear")),
+                stringValue(account.get("birthday"))
         );
     }
 

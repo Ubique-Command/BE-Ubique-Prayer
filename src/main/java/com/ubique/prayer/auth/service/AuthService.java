@@ -108,7 +108,7 @@ public class AuthService {
         UserAccount user = userAccountRepository.save(new UserAccount(
                 name,
                 kakaoProfile.email().trim(),
-                null,
+                request.birth(),
                 phoneNumber,
                 baseRole.getRoleId()
         ));

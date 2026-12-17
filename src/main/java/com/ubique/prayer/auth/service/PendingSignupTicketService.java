@@ -4,7 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
+import java.time.DateTimeException;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.Base64;
 import java.util.HexFormat;
 
@@ -41,7 +43,9 @@ public class PendingSignupTicketService {
                 userInfo.providerUserId(),
                 userInfo.name(),
                 normalizeKoreanPhone(userInfo.phoneNumber()),
-                userInfo.email()
+                userInfo.email(),
+                userInfo.birthYear(),
+                userInfo.birthday()
         );
 
         try {
@@ -93,6 +97,24 @@ public class PendingSignupTicketService {
             String providerUserId,
             String name,
             String phoneNumber,
-            String email
-    ) { }
+            String email,
+            String birthYear,
+            String birthday
+    ) {
+        public LocalDate birthDate() {
+            if (birthYear == null || birthday == null
+                    || !birthYear.matches("\\d{4}") || !birthday.matches("\\d{4}")) {
+                return null;
+            }
+            try {
+                return LocalDate.of(
+                        Integer.parseInt(birthYear),
+                        Integer.parseInt(birthday.substring(0, 2)),
+                        Integer.parseInt(birthday.substring(2, 4))
+                );
+            } catch (DateTimeException | NumberFormatException exception) {
+                return null;
+            }
+        }
+    }
 }

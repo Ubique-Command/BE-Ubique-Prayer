@@ -13,17 +13,33 @@ public class CorsConfig {
     @Bean
     UrlBasedCorsConfigurationSource corsConfigurationSource(
         @Value("${prayer.cors.allowed-origins:}") String allowedOrigins) {
-        var configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
-            .map(String::trim).filter(origin -> !origin.isEmpty()).toList());
-        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-        configuration.setExposedHeaders(List.of("Location"));
-        configuration.setAllowCredentials(false);
-        configuration.setMaxAge(3600L);
+        var origins = Arrays.stream(allowedOrigins.split(","))
+            .map(String::trim).filter(origin -> !origin.isEmpty()).toList();
         var source = new UrlBasedCorsConfigurationSource();
-        source.registerCorsConfiguration("/api/prayers", configuration);
-        source.registerCorsConfiguration("/api/prayers/**", configuration);
+
+        // Prayer APIs use bearer tokens and do not require browser cookies.
+        var prayerConfiguration = new CorsConfiguration();
+        prayerConfiguration.setAllowedOrigins(origins);
+        prayerConfiguration.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
+        prayerConfiguration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        prayerConfiguration.setExposedHeaders(List.of("Location"));
+        prayerConfiguration.setAllowCredentials(false);
+        prayerConfiguration.setMaxAge(3600L);
+        source.registerCorsConfiguration("/api/prayers", prayerConfiguration);
+        source.registerCorsConfiguration("/api/prayers/**", prayerConfiguration);
+
+        // Shared Axios requests include cookies for auth and community-unit APIs.
+        var browserApiConfiguration = new CorsConfiguration();
+        browserApiConfiguration.setAllowedOrigins(origins);
+        browserApiConfiguration.setAllowedMethods(List.of("GET", "POST", "DELETE", "OPTIONS"));
+        browserApiConfiguration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        browserApiConfiguration.setExposedHeaders(List.of("Location"));
+        browserApiConfiguration.setAllowCredentials(true);
+        browserApiConfiguration.setMaxAge(3600L);
+        source.registerCorsConfiguration("/api/auth", browserApiConfiguration);
+        source.registerCorsConfiguration("/api/auth/**", browserApiConfiguration);
+        source.registerCorsConfiguration("/api/admin/**", browserApiConfiguration);
+        source.registerCorsConfiguration("/api/community-units/**", browserApiConfiguration);
         return source;
     }
 }

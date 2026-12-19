@@ -12,6 +12,7 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 @Entity
 @Table(name = "community_units")
@@ -50,8 +51,70 @@ public class CommunityUnit {
     protected CommunityUnit() {
     }
 
+    public static CommunityUnit createActiveCell(
+            String name,
+            CellCategory category,
+            String description
+    ) {
+        return createActive(UnitType.CELL, name, category, description);
+    }
+
+    public static CommunityUnit createActive(
+            UnitType type,
+            String name,
+            CellCategory category,
+            String description
+    ) {
+        if (type == UnitType.CELL && category == null) {
+            throw new IllegalArgumentException("Cell category is required for cells");
+        }
+        if (type != UnitType.CELL && category != null) {
+            throw new IllegalArgumentException("Cell category is only allowed for cells");
+        }
+        OffsetDateTime now = OffsetDateTime.now(ZoneOffset.UTC);
+        CommunityUnit unit = new CommunityUnit();
+        unit.unitType = type;
+        unit.unitName = name.trim();
+        unit.unitCategory = category;
+        unit.description = normalizeDescription(description);
+        unit.status = UnitStatus.ACTIVE;
+        unit.createdAt = now;
+        unit.updatedAt = now;
+        return unit;
+    }
+
+    public void modifyCell(String name, CellCategory category, String description) {
+        if (unitType != UnitType.CELL || status != UnitStatus.ACTIVE) {
+            throw new IllegalStateException("Only active cells can be modified");
+        }
+        unitName = name.trim();
+        unitCategory = category;
+        this.description = normalizeDescription(description);
+        updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
+    }
+
+    public void deactivateCell() {
+        if (unitType != UnitType.CELL) {
+            throw new IllegalStateException("Only cells can be deactivated");
+        }
+        status = UnitStatus.INACTIVE;
+        updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
+    }
+
+    private static String normalizeDescription(String description) {
+        return description == null || description.isBlank() ? null : description.trim();
+    }
+
     public Long getUnitId() {
         return unitId;
+    }
+
+    public UnitType getUnitType() {
+        return unitType;
+    }
+
+    public UnitStatus getStatus() {
+        return status;
     }
 
     public String getUnitName() {
@@ -61,7 +124,8 @@ public class CommunityUnit {
     public String getUnitCategory() {
         return unitCategory == null ? null : unitCategory.name();
     }
+
+    public String getDescription() { return description; }
+    public OffsetDateTime getCreatedAt() { return createdAt; }
+    public OffsetDateTime getUpdatedAt() { return updatedAt; }
 }
-
-
-

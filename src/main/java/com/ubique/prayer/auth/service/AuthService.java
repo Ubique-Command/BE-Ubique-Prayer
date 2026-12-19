@@ -16,7 +16,9 @@ import com.ubique.prayer.auth.repository.RoleRepository;
 import com.ubique.prayer.auth.repository.SocialAccountRepository;
 import com.ubique.prayer.auth.repository.UnitMembershipRepository;
 import com.ubique.prayer.auth.repository.UserAccountRepository;
-import com.ubique.prayer.auth.controller.SignupRequest;
+import com.ubique.prayer.auth.dto.SignupRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import com.ubique.prayer.communityunit.domain.CommunityUnit;
 import com.ubique.prayer.communityunit.domain.UnitStatus;
 import com.ubique.prayer.communityunit.domain.UnitType;
@@ -31,6 +33,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class AuthService {
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private final SocialAccountRepository socialAccountRepository;
     private final UserAccountRepository userAccountRepository;
     private final RoleRepository roleRepository;
@@ -56,6 +59,8 @@ public class AuthService {
 
     @Transactional
     public KakaoLoginDecision processKakaoLogin(KakaoUserInfo kakaoUser) {
+        log.debug("AuthService.processKakaoLogin start");
+        try {
         // 카카오가 발급한 고유 회원 ID로 연결 계정을 찾기
         SocialAccount socialAccount = socialAccountRepository
                 .findByProviderAndProviderUserId("KAKAO", kakaoUser.providerUserId())
@@ -70,15 +75,22 @@ public class AuthService {
 
         // 연결된 소셜 계정의  고유 회원 ID로 우리 서비스 회원을 조회합니다.
         UserAccount user = userAccountRepository.findById(socialAccount.getUserId())
-                .orElseThrow(() -> new IllegalStateException("Social account references a missing user"));
+                .orElseThrow(() -> {
+                    log.error("AuthService.processKakaoLogin: 소셜 계정이 존재하지 않는 사용자 계정을 참조합니다.");
+                    return new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인할 수 없습니다.");
+                });
         // 탈퇴·비활성 회원은 카카오 인증이 성공해도 서비스 로그인을 허용 X
         if (!"ACTIVE".equals(user.getStatus())) {
-            throw new IllegalStateException("비활성 회원 -> 로그인 비허용");
+            log.warn("AuthService.processKakaoLogin: 비활성 또는 탈퇴 계정의 로그인을 거부했습니다.");
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인할 수 없습니다.");
         }
 
         // 마지막 로그인 성공 시각을 갱신
         socialAccount.markLogin(OffsetDateTime.now(ZoneOffset.UTC));
         return KakaoLoginDecision.existingMember(user.getUserId(), kakaoUser);
+        } finally {
+            log.info("AuthService.processKakaoLogin end");
+        }
     }
 
     @Transactional

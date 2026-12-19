@@ -2,6 +2,7 @@ package com.ubique.prayer.auth.controller;
 
 import java.net.URI;
 
+import com.ubique.prayer.auth.dto.SignupRequest;
 import com.ubique.prayer.auth.service.AuthService;
 import com.ubique.prayer.auth.service.JwtTokenService;
 import jakarta.validation.Valid;

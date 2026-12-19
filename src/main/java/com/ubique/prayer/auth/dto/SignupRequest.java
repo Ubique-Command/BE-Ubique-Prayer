@@ -1,4 +1,4 @@
-package com.ubique.prayer.auth.controller;
+package com.ubique.prayer.auth.dto;
 
 import java.time.LocalDate;
 import java.util.List;

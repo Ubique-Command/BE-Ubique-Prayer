@@ -102,7 +102,7 @@ public class SecurityConfig {
                         // JWT Token 발급
                         JwtTokenService.IssuedTokens tokens = jwtTokenService.issueForUser(decision.userId());
                         response.addHeader("Set-Cookie", jwtTokenService.refreshCookie(tokens.refreshToken()));
-                        response.sendRedirect(frontendUrl + "/home#accessToken=" + tokens.accessToken());
+                        response.sendRedirect(frontendUrl + "/prayer-posts#accessToken=" + tokens.accessToken());
                     }
                 })
                 .failureHandler((request, response, exception) -> {

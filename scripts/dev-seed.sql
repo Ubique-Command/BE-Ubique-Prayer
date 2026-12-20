@@ -1,13 +1,14 @@
 -- Synthetic data for the local Compose postgres service only. Never run against a shared DB.
 BEGIN;
-INSERT INTO users(user_id,name,email,birth,base_role_id,status)
-SELECT sample.id,sample.name,sample.email,DATE '2000-01-01',r.role_id,'ACTIVE'
+INSERT INTO users(user_id,name,email,birth,phone_number,base_role_id,status)
+SELECT sample.id,sample.name,sample.email,DATE '2000-01-01','01000' || sample.id::text,r.role_id,'ACTIVE'
 FROM (VALUES
     (900001,'개발 셀원','dev-member@example.com','LAY'),
     (900002,'개발 작성자','dev-author@example.com','LAY'),
     (900003,'개발 리더','dev-leader@example.com','LAY'),
     (900004,'개발 사역자','dev-clergy@example.com','CLERGY'),
-    (900005,'개발 중보기도자','dev-intercessor@example.com','LAY')
+    (900005,'개발 중보기도자','dev-intercessor@example.com','LAY'),
+    (900006,'개발 부리더','dev-assistant@example.com','LAY')
 ) AS sample(id,name,email,role) JOIN roles r ON r.code=sample.role
 ON CONFLICT DO NOTHING;
 
@@ -23,7 +24,7 @@ ON CONFLICT DO NOTHING;
 INSERT INTO unit_memberships(unit_id,user_id,joined_at) VALUES
     (900001,900001,'2020-01-01'),(900001,900002,'2020-01-01'),(900001,900003,'2020-01-01'),
     (900002,900001,'2020-01-02'),(900002,900002,'2020-01-02'),(900002,900003,'2020-01-02'),
-    (900003,900005,'2020-01-01')
+    (900003,900005,'2020-01-01'),(900001,900005,'2020-01-01'),(900001,900006,'2020-01-01')
 ON CONFLICT DO NOTHING;
 
 INSERT INTO user_roles(user_id,role_id,unit_id,assigned_at)
@@ -31,6 +32,10 @@ SELECT 900003,role_id,900001,TIMESTAMPTZ '2020-01-01' FROM roles WHERE code='CEL
 ON CONFLICT DO NOTHING;
 INSERT INTO user_roles(user_id,role_id,unit_id,assigned_at)
 SELECT 900003,role_id,900002,TIMESTAMPTZ '2020-01-01' FROM roles WHERE code='MINISTRY_LEADER'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO user_roles(user_id,role_id,unit_id,assigned_at)
+SELECT 900006,role_id,900001,TIMESTAMPTZ '2020-01-01' FROM roles WHERE code='CELL_ASSISTANT'
 ON CONFLICT DO NOTHING;
 
 INSERT INTO prayer_posts(prayer_id,author_id,title,content,visibility,target_unit_id,intercession_unit_id,term,ends_on)

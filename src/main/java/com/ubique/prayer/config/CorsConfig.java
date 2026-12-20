@@ -12,18 +12,21 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class CorsConfig {
     @Bean
     UrlBasedCorsConfigurationSource corsConfigurationSource(
-        @Value("${prayer.cors.allowed-origins:}") String allowedOrigins) {
+        @Value("${prayer.cors.allowed-origins:}") String allowedOrigins,
+        @Value("${app.frontend.base-url}") String frontendBaseUrl) {
         var configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(Arrays.stream(allowedOrigins.split(","))
-            .map(String::trim).filter(origin -> !origin.isEmpty()).toList());
+        configuration.setAllowedOrigins(Arrays.stream((allowedOrigins + "," + frontendBaseUrl.replaceAll("/+$", "")).split(","))
+            .map(String::trim).filter(origin -> !origin.isEmpty()).distinct().toList());
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         configuration.setExposedHeaders(List.of("Location"));
-        configuration.setAllowCredentials(false);
+        configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/prayers", configuration);
         source.registerCorsConfiguration("/api/prayers/**", configuration);
+        source.registerCorsConfiguration("/api/auth/**", configuration);
+        source.registerCorsConfiguration("/api/community-units/**", configuration);
         return source;
     }
 }

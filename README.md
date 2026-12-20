@@ -14,6 +14,7 @@
 | 문서 | 역할 |
 | --- | --- |
 | [README](README.md) | 현재 개발 환경과 실행·테스트 방법 |
+| [인증·명단 통합](docs/auth-prayer-integration.md) | 인증·기도 통합, 임시 명단과 로컬 V4~V5 전환 |
 | [설계 기록](docs/design.md) | 대화로 결정한 요구사항·아키텍처, 제안과 미결정 정책 |
 | [DB 상세 명세](docs/database.md) | V1 테이블의 필드·관계·제약, 인증 흐름과 검토 항목 |
 | [AI 공통 개발 규칙](AGENTS.md) | AI 코딩 도구가 작업할 때 준수할 공통 원칙 |
@@ -26,7 +27,7 @@ DB·백엔드 실행, CORS와 로컬 개발용 JWT·예시 데이터는 [로컬 
 
 ## 기도 화면 API
 
-목록·작성·수정·상세·기도하기·받은 마음·응답/근황 API와 V2·V3 마이그레이션을 추가했다. API 계약, JWT 공개 키 및 중보기도 수신 팀 설정, 최신 권한 정책과 FE 변환 규칙은 [기도 API 명세](docs/prayer-api.md)를 따른다. FE 기도 화면의 실제 API 연동을 완료했으며 개발 계정과 실행 방법은 FE/docs/api-integration.md를 따른다. 소셜 로그인·토큰 발급은 아직 없다.
+목록·작성·수정·상세·기도하기·받은 마음·응답/근황 API와 V2·V3 마이그레이션을 추가했다. API 계약, JWT 공개 키 및 중보기도 수신 팀 설정, 최신 권한 정책과 FE 변환 규칙은 [기도 API 명세](docs/prayer-api.md)를 따른다. FE 기도 화면의 실제 API 연동을 완료했으며 개발 계정과 실행 방법은 FE/docs/api-integration.md를 따른다. 소셜 로그인·토큰 발급과 기도 API를 통합했다. [인증·명단 통합 안내](docs/auth-prayer-integration.md)를 따른다.
 
 ## 개발 환경
 

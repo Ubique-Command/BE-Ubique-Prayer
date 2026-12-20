@@ -107,3 +107,23 @@ JDK 21과 Docker를 준비한 후 `./gradlew build`를 실행한다. Testcontain
 [Spring Security JWT 검증](https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/jwt.html), [JPA 잠금](https://docs.spring.io/spring-data/jpa/reference/jpa/locking.html)을 참고했다.
 
 검증 결과(2026-12-05): Java 21 컨테이너에서 `./gradlew build` 성공, Testcontainers PostgreSQL 테스트 23개 통과(실패·오류 0), 배포용 `docker build` 성공. V1→V2/V3 데이터 보존, 실제 RS256 서명·필수 클레임 검증, 사역팀 리더/부리더 권한 종료도 확인했다. 로컬 Compose 개발 DB에는 V1~V3를 적용하고 합성 데이터를 추가했다. 외부 공용·운영 DB에는 적용하거나 배포하지 않았다.
+
+## 역할별 하단 메뉴와 셀 조회
+
+`GET /api/prayers/options`에 `viewer: {userId, name, navigationRole}`을 추가했다. navigationRole은 CLERGY, CELL_LEADER, INTERCESSOR, MEMBER 중 하나다. 사역자를 우선하고, 현재 활성 셀 소속과 유효한 CELL_LEADER/CELL_ASSISTANT 역할이 있으면 CELL_LEADER, 그 외 활성 중보기도팀 소속은 INTERCESSOR로 판정한다. 메뉴 분류는 접근 권한의 대체 수단이 아니다.
+
+- MEMBER/INTERCESSOR: 홈 · 내 기도 · 나
+- CELL_LEADER: 홈 · 내 기도 · 내 셀 · 나
+- CLERGY: 홈 · 셀 현황 · 내 기도 · 나
+
+`GET /api/prayers/cells`는 리더·부리더의 현재 담당 셀 또는 사역자의 활성 셀 목록을 반환한다. 응답은 `{id,name,members,prayers,prayedThisWeek,answered}` 배열이다. 가입 완료한 활성 사용자만 인원에 집계하며, 임시 명단은 포함하지 않는다. 기도 집계는 UNIT_MEMBERS/UNIT_LEADERS만 대상으로 하고 PRIVATE/INTERCESSION은 제외한다. 이번 주는 KST 월요일 기준이다.
+
+`GET /api/prayers/cells/{unitId}/members`는 같은 셀 범위 권한을 다시 확인한 뒤 `{userId,name,role,prayers}` 배열을 반환한다. 전화번호·이메일·생년월일·기도 본문은 제공하지 않는다. 일반 셀원·중보기도팀의 셀 조회는 403, 리더의 담당 외 셀 접근은 404다.
+
+기존 User·회원가입·로그인·JWT 구현은 변경하지 않고 기도 계층에서 기존 인증 객체를 사용한다.
+
+### v4 홈 탭과 조회 범위
+
+options의 `viewer.canViewIntercession`은 복수 역할의 중보기도 탭 노출 여부를 나타내며, `feedGroups`는 홈에서 선택 가능한 그룹이다. 사역자는 활성 셀·사역팀, 일반 사용자는 현재 소속 그룹을 받는다.
+
+목록의 `scope=GROUP`은 셀·팀 공유 글, `scope=INTERCESSION`은 중보기도 글만 조회한다. 중보기도 범위는 중보기도팀·사역자에게만 허용한다. `groupType=CELL|MINISTRY`, `unitId`로 그룹을 좁힐 수 있다. 내가 기도한 탭은 `onlyPrayed=true`로 조회하며 선택 그룹으로 제한하지 않는다. `status=OPEN|ANSWERED`는 내 기도 상태 필터이고 생략 시 전체다. 모든 필터는 기존 서버 접근 권한 조건과 함께 적용한다.

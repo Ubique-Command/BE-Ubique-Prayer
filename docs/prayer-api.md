@@ -100,6 +100,10 @@ V3는 확정된 사역팀 팀장·부팀장 역할을 초기 데이터로 추가
 
 현재 업무 테이블은 14개다. 가입 사용자 정보 등 V1의 다른 구조는 이번 변경에서 수정하지 않았다. 공개 범위별 NULL 조합·입력 길이·카테고리 필수와 작성자 소속 검증은 이 API에서 강제한다. 동시 기도 요청은 부모 글 잠금과 날짜별 UNIQUE/ON CONFLICT로 중복을 막고, 수정에는 버전 충돌 검사를 적용한다.
 
+## 관리자 인증 및 커뮤니티 조직 관리
+
+`app.admin.enabled=true`일 때 `POST /api/admin/login`은 `{ "username": "...", "password": "..." }`를 받고 관리자 전용 access token을 반환한다. `GET /api/admin/community-units`는 `ROLE_ADMIN` 전용이며 `unitId`, `name`, `cellCategory`, `unitType`, `status`, `description`을 포함한 전체 조직 목록을 반환한다. `POST /api/admin/community-units`는 같은 유형의 활성 조직 중복을 거부하며 조직을 추가한다. 셀은 S/A/B/C 분류가 필수이고 그 외 유형은 분류를 비운다. `POST /api/admin/community-units/import`는 `multipart/form-data`의 `file` 필드로 UTF-8 CSV를 받는다. 헤더는 `unitType,name,cellCategory,description`이며 유형은 `NEWCOMER`, `CELL`, `MINISTRY`, `INTERCESSION` 코드로 지정한다. 모든 행을 검증하고 한 트랜잭션으로 저장하며 파일 크기는 2MB 이하이다. 셀 수정은 기존 `POST /api/community-units/cells/modify`를 관리자 토큰으로 호출한다. `DELETE /api/community-units/cells/{unitId}`는 활성 셀을 `INACTIVE`로 바꾸며 소속·기도글 참조를 보존한다. 삭제는 셀 타입과 활성 상태를 확인하고, 다른 조직이나 이미 비활성인 셀에는 404를 반환한다.
+
 ## 검증
 
 JDK 21과 Docker를 준비한 후 `./gradlew build`를 실행한다. Testcontainers가 개발 DB와 분리된 PostgreSQL을 생성한다. 테스트는 인증 우회 방지, 공개 범위별 권한, 최신 소속 반영, 작성·수정·필터·페이징, 받은 마음 비공개, 공개 확대 확인·수정 충돌, KST 자정·누적·동시 요청, 응답 소식 권한과 입력 오류를 검증한다.

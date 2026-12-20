@@ -40,6 +40,14 @@ public class CommunityUnitService {
                 .toList();
     }
 
+    public List<CommunityUnitOptionResponse> getActiveMinistries() {
+        return communityUnitRepository
+                .findAllByUnitTypeAndStatusOrderByUnitNameAsc(UnitType.MINISTRY, UnitStatus.ACTIVE)
+                .stream()
+                .map(this::toOptionResponse)
+                .toList();
+    }
+
     public List<AdminCommunityUnitResponse> getAllUnits() {
         return communityUnitRepository.findAllByOrderByUnitTypeAscUnitNameAsc().stream()
                 .map(unit

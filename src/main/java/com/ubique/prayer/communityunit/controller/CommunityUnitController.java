@@ -32,6 +32,11 @@ public class CommunityUnitController {
         return ResponseEntity.ok(communityUnitService.getActiveCells());
     }
 
+    @GetMapping("/ministries")
+    public ResponseEntity<List<CommunityUnitOptionResponse>> getActiveMinistries() {
+        return ResponseEntity.ok(communityUnitService.getActiveMinistries());
+    }
+
     @PostMapping("/cells/create")
     public ResponseEntity<CommunityUnitOptionResponse> createActiveCell(
             @Valid @RequestBody CreateActiveCellRequest request

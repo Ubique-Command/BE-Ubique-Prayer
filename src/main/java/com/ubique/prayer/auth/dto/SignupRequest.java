@@ -12,9 +12,9 @@ import jakarta.validation.constraints.Size;
 public record SignupRequest(
         @NotBlank String signupTicket,
         @NotBlank @Size(max = 100) String name,
-        @NotBlank @Size(max = 11) String phone,
+        @NotBlank @Size(max = 11) String phoneNumber,
         @Past LocalDate birth,
-        @NotNull @Positive Long unitId,
-        List<@NotBlank String> teamNames
+        @NotNull @Positive Long cellId,
+        List<@NotNull @Positive Long> teamIds
 ) { }
 

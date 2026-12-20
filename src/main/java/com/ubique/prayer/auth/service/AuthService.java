@@ -94,29 +94,31 @@ public class AuthService {
     }
 
     @Transactional
-    public RegisteredMember completeSignup(SignupRequest request) {
+    public RegisteredMember signup(SignupRequest request) {
         PendingSignupTicketService.PendingSignupProfile kakaoProfile =
                 pendingSignupTicketService.getProfile(request.signupTicket());
         String name = request.name().trim();
         String phoneNumber = normalizePhone(request.phone());
-
-        verifyMemberRoster(name, phoneNumber);
-
         
         if (kakaoProfile.email() == null || kakaoProfile.email().isBlank()) {
             throw new ResponseStatusException(HttpStatus.PRECONDITION_FAILED,
-                    "Kakao did not provide an email address");
+                    "카카오에서 이메일 정보를 제공하지 않았습니다.");
         }
-
         if (socialAccountRepository.findByProviderAndProviderUserId("KAKAO", kakaoProfile.providerUserId()).isPresent()) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Kakao account is already linked");
+            throw new ResponseStatusException(HttpStatus.CONFLICT
+                                            , "Kakao account is already linked");
         }
         if (userAccountRepository.existsByEmailIgnoreCase(kakaoProfile.email().trim())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Email is already registered");
+            throw new ResponseStatusException(HttpStatus.CONFLICT
+                                            , "Email is already registered");
         }
+
+        // V1 - roster db와 대조해 비교 및 추가 입력
+        verifyMemberRoster(name, phoneNumber);
 
         Role baseRole = roleRepository.findByCode("LAY")
                 .orElseThrow(() -> new IllegalStateException("Default LAY role is missing"));
+
         UserAccount user = userAccountRepository.save(new UserAccount(
                 name,
                 kakaoProfile.email().trim(),
@@ -162,7 +164,6 @@ public class AuthService {
 
     private void verifyMemberRoster(String name, String phoneNumber) {
         // TODO: 명단 데이터 소스와 대조 규칙이 확정되면 이름·전화번호 검증을 구현한다.
-        // 검증 환경에서는 우선 가입 흐름을 확인할 수 있도록 모든 요청을 통과시킨다.
     }
 
     private String normalizePhone(String phoneNumber) {

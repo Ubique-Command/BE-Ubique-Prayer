@@ -36,7 +36,7 @@ public class AuthController {
 
     @PostMapping("/signup")
     public ResponseEntity<AuthTokenResponse> signup(@Valid @RequestBody SignupRequest request) {
-        AuthService.RegisteredMember member = authService.completeSignup(request);
+        AuthService.RegisteredMember member = authService.signup(request);
         return tokenResponse(jwtTokenService.issueForUser(member.userId()));
     }
 

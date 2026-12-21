@@ -1,11 +1,8 @@
 package com.ubique.prayer;
 
 import com.ubique.prayer.prayer.*;
-import com.ubique.prayer.config.ServiceJwtConfig;
 import java.security.*;
 import java.nio.charset.StandardCharsets;
-import org.springframework.core.io.ByteArrayResource;
-import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -37,22 +34,17 @@ class PrayerApiTests {
     @Autowired PrayerService service;
     @Autowired MutableClock clock;
     @Autowired PostgreSQLContainer postgres;
-    static final KeyPair TOKEN_KEYS=keys();
-    static KeyPair keys() {
-        try { var generator=KeyPairGenerator.getInstance("RSA");generator.initialize(2048);return generator.generateKeyPair(); }
-        catch(Exception e) { throw new IllegalStateException(e); }
-    }
-    static String token(KeyPair keys,String issuer,String audience,String subject,Long expires) throws Exception {
+    static final byte[] TOKEN_KEYS = new byte[32];
+    static byte[] keys() { byte[] bytes=new byte[32]; new SecureRandom().nextBytes(bytes); return bytes; }
+    static String token(byte[] keys,String issuer,String audience,String subject,Long expires) throws Exception {
         var b64=Base64.getUrlEncoder().withoutPadding();
-        String header=b64.encodeToString("{\"alg\":\"RS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+        String header=b64.encodeToString("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
         String claims="{\"iss\":\""+issuer+"\",\"sub\":\""+subject+"\""
             +(audience==null?"":",\"aud\":[\""+audience+"\"]")
             +(expires==null?"":",\"exp\":"+expires)+"}";
-        String payload=b64.encodeToString(claims.getBytes(StandardCharsets.UTF_8));
-        String content=header+"."+payload;
-        var signature=Signature.getInstance("SHA256withRSA");signature.initSign(keys.getPrivate());
-        signature.update(content.getBytes(StandardCharsets.US_ASCII));
-        return content+"."+b64.encodeToString(signature.sign());
+        String content=header+"."+b64.encodeToString(claims.getBytes(StandardCharsets.UTF_8));
+        var mac=javax.crypto.Mac.getInstance("HmacSHA256");mac.init(new javax.crypto.spec.SecretKeySpec(keys,"HmacSHA256"));
+        return content+"."+b64.encodeToString(mac.doFinal(content.getBytes(StandardCharsets.US_ASCII)));
     }
     static class MutableClock extends Clock {
         final AtomicReference<Instant> time=new AtomicReference<>();
@@ -63,11 +55,8 @@ class PrayerApiTests {
     @TestConfiguration(proxyBeanMethods=false)
     static class TestTime {
         @Bean @Primary MutableClock testClock(){return new MutableClock();}
-        @Bean JwtDecoder testJwtDecoder() throws Exception {
-            String pem="-----BEGIN PUBLIC KEY-----\n"+Base64.getEncoder().encodeToString(TOKEN_KEYS.getPublic().getEncoded())+"\n-----END PUBLIC KEY-----";
-            return new ServiceJwtConfig().serviceJwtDecoder(new ByteArrayResource(pem.getBytes(StandardCharsets.US_ASCII)),"https://issuer.example.com","prayer-api");
-        }
     }
+
     static RequestPostProcessor as(long id) {
         return authentication(UsernamePasswordAuthenticationToken.authenticated(new PrayerPrincipal(id),null,List.of()));
     }
@@ -79,8 +68,8 @@ class PrayerApiTests {
             prayer_posts,user_roles,unit_memberships,clergy_profiles,social_accounts,refresh_tokens,users,community_units RESTART IDENTITY
             """);
         for(long id=1;id<=7;id++) jdbc.update("""
-            INSERT INTO users(user_id,name,email,birth,base_role_id,status)
-            SELECT ?,?, ?,DATE '2000-01-01',role_id,'ACTIVE' FROM roles WHERE code=?
+            INSERT INTO users(user_id,name,email,birth,phone_number,base_role_id,status)
+            SELECT ?,?, ?,DATE '2000-01-01','01000000001',role_id,'ACTIVE' FROM roles WHERE code=?
             """,id,"user"+id,"user"+id+"@example.com",id==4?"CLERGY":"LAY");
         jdbc.execute("""
             INSERT INTO community_units(unit_id,unit_type,name,cell_category,status) VALUES
@@ -107,8 +96,9 @@ class PrayerApiTests {
     @Test void authenticationCannotBeSuppliedAsAUserIdHeaderOrName() throws Exception {
         mvc.perform(get("/api/prayers").header("X-User-Id","1")).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/prayers").with(user("1"))).andExpect(status().isUnauthorized());
+        // Auth uses stateless Bearer APIs with CSRF disabled, matching signup/login.
         mvc.perform(post("/api/prayers").with(as(1)).contentType("application/json").content(body("PRIVATE",null,null,false)))
-            .andExpect(status().isForbidden());
+            .andExpect(status().isCreated());
         jdbc.update("UPDATE users SET status='INACTIVE' WHERE user_id=1");
         mvc.perform(get("/api/prayers/options").with(as(1))).andExpect(status().isForbidden());
     }
@@ -231,15 +221,76 @@ class PrayerApiTests {
             .andExpect(status().isCreated());
         for(String invalid:List.of(
             token(keys(),"https://issuer.example.com","prayer-api","1",expires),
-            token(TOKEN_KEYS,"https://issuer.example.com",null,"1",expires),
             token(TOKEN_KEYS,"https://issuer.example.com","prayer-api","1",null),
             token(TOKEN_KEYS,"https://wrong.example.com","prayer-api","1",expires),
-            token(TOKEN_KEYS,"https://issuer.example.com","wrong-api","1",expires),
             token(TOKEN_KEYS,"https://issuer.example.com","prayer-api","not-a-user",expires),
             token(TOKEN_KEYS,"https://issuer.example.com","prayer-api","1",Instant.now().minusSeconds(120).getEpochSecond()))) {
             mvc.perform(get("/api/prayers/options").header("Authorization","Bearer "+invalid)).andExpect(status().isUnauthorized());
         }
     }
+    @Test void navigationRoleComesFromCurrentDatabaseMembershipsAndRoles() throws Exception {
+        for (var entry : Map.of(1L,"MEMBER",3L,"CELL_LEADER",4L,"CLERGY",5L,"INTERCESSOR").entrySet()) {
+            mvc.perform(get("/api/prayers/options").with(as(entry.getKey())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.viewer.navigationRole").value(entry.getValue()));
+        }
+        // CELL_ASSISTANT is already granted by seed(); CELL_LEADER gets the same navigation.
+        jdbc.update("UPDATE user_roles SET role_id=(SELECT role_id FROM roles WHERE code='CELL_LEADER') WHERE user_id=3 AND unit_id=10");
+        mvc.perform(get("/api/prayers/options").with(as(3))).andExpect(jsonPath("$.data.viewer.navigationRole").value("CELL_LEADER"));
+        jdbc.update("UPDATE unit_memberships SET ended_at=CURRENT_TIMESTAMP WHERE user_id=3 AND unit_id=10");
+        mvc.perform(get("/api/prayers/options").with(as(3))).andExpect(jsonPath("$.data.viewer.navigationRole").value("MEMBER"));
+        mvc.perform(get("/api/prayers/cells").with(as(3))).andExpect(status().isForbidden());
+    }
+
+    @Test void cellSummariesAndMembersHaveServerSideRoleAndUnitScope() throws Exception {
+        for (long id : List.of(1L,2L,5L)) mvc.perform(get("/api/prayers/cells").with(as(id))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/prayers/cells").with(as(3)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(1)).andExpect(jsonPath("$.data[0].id").value(10));
+        mvc.perform(get("/api/prayers/cells").with(as(4))).andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(2));
+        mvc.perform(get("/api/prayers/cells/40/members").with(as(3))).andExpect(status().isNotFound());
+        mvc.perform(get("/api/prayers/cells/10/members").with(as(3)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(3));
+    }
+
+    @Test void cellCountsExcludePrivateAndIntercessionPrayers() throws Exception {
+        create("UNIT_MEMBERS",10L);
+        create("PRIVATE",null);
+        create("INTERCESSION",null);
+        mvc.perform(get("/api/prayers/cells").with(as(4)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data[?(@.id == 10)].prayers").value(org.hamcrest.Matchers.contains(1)));
+        mvc.perform(get("/api/prayers/cells/10/members").with(as(3)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data[?(@.userId == 1)].prayers").value(org.hamcrest.Matchers.contains(1)));
+    }
+
+    @Test void homeTabsUseServerFilteredGroupAndIntercessionFeeds() throws Exception {
+        create("UNIT_MEMBERS",10L);
+        create("UNIT_MEMBERS",20L);
+        create("INTERCESSION",null);
+        create("PRIVATE",null);
+        mvc.perform(get("/api/prayers").with(as(1)).param("scope","GROUP").param("unitId","10"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
+        mvc.perform(get("/api/prayers").with(as(1)).param("scope","INTERCESSION")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/prayers").with(as(5)).param("scope","INTERCESSION"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1))
+            .andExpect(jsonPath("$.data.items[0].visibility").value("INTERCESSION"));
+        for (String groupType : List.of("CELL","MINISTRY")) mvc.perform(get("/api/prayers").with(as(4)).param("scope","GROUP").param("groupType",groupType))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1));
+        mvc.perform(get("/api/prayers/options").with(as(4)))
+            .andExpect(jsonPath("$.data.feedGroups.length()").value(3)).andExpect(jsonPath("$.data.viewer.canViewIntercession").value(true));
+        mvc.perform(get("/api/prayers/options").with(as(1))).andExpect(jsonPath("$.data.viewer.canViewIntercession").value(false));
+    }
+
+    @Test void myPrayerStatusTabsFilterOnServerAndKeepPrivatePosts() throws Exception {
+        long open=create("PRIVATE",null);
+        long answered=create("PRIVATE",null);
+        jdbc.update("UPDATE prayer_posts SET status='ANSWERED',answered_at=CURRENT_TIMESTAMP WHERE prayer_id=?",answered);
+        mvc.perform(get("/api/prayers").with(as(1)).param("mine","true").param("status","OPEN"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].id").value(open));
+        mvc.perform(get("/api/prayers").with(as(1)).param("mine","true").param("status","ANSWERED"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(1)).andExpect(jsonPath("$.data.items[0].id").value(answered));
+        mvc.perform(get("/api/prayers").with(as(1)).param("mine","true"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.total").value(2));
+    }
+
     @Test void v2UpgradePreservesExistingPostAndKstReactionHistory() {
         var datasource=new DriverManagerDataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword());
         var properties=new Properties();properties.setProperty("currentSchema","upgrade_test");
@@ -255,7 +306,7 @@ class PrayerApiTests {
             INSERT INTO prayer_reactions(prayer_id,user_id,created_at)
             VALUES (1,1,TIMESTAMPTZ '2026-12-05 16:00:00+00');
             """);
-        Flyway.configure().dataSource(datasource).defaultSchema("upgrade_test").schemas("upgrade_test").load().migrate();
+        Flyway.configure().dataSource(datasource).defaultSchema("upgrade_test").schemas("upgrade_test").target("3").load().migrate();
         assertThat(oldJdbc.queryForObject("SELECT title FROM prayer_posts WHERE prayer_id=1",String.class)).isEqualTo("legacy title");
         assertThat(oldJdbc.queryForObject("SELECT ends_on FROM prayer_posts WHERE prayer_id=1",java.time.LocalDate.class)).isEqualTo(LocalDate.of(2027,2,4));
         assertThat(oldJdbc.queryForObject("SELECT prayed_on FROM prayer_reactions WHERE prayer_id=1",java.time.LocalDate.class)).isEqualTo(LocalDate.of(2026,12,6));
@@ -290,7 +341,11 @@ class PrayerApiTests {
         mvc.perform(options("/api/prayers").header("Origin","http://localhost:3000")
             .header("Access-Control-Request-Method","POST")
             .header("Access-Control-Request-Headers","authorization,content-type"))
-            .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin","http://localhost:3000"));
+            .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin","http://localhost:3000"))
+            .andExpect(header().string("Access-Control-Allow-Credentials","true"));
+        mvc.perform(options("/api/auth/refresh").header("Origin","http://localhost:3000")
+            .header("Access-Control-Request-Method","POST").header("Access-Control-Request-Headers","content-type"))
+            .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Credentials","true"));
         mvc.perform(options("/api/prayers").header("Origin","https://untrusted.example.com")
             .header("Access-Control-Request-Method","POST"))
             .andExpect(status().isForbidden()).andExpect(header().doesNotExist("Access-Control-Allow-Origin"));

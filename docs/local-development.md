@@ -45,3 +45,7 @@ CORS는 로컬 override에서 `http://localhost:3000`, `http://127.0.0.1:3000`�
 compose.dev.yaml의 중보기도 수신 팀 설정은 **로컬 개발 DB**의 900003을 사용한다. 실제 서비스의 수신 팀 결정과는 별개다.
 
 [Spring Security CORS 구성](https://docs.spring.io/spring-security/reference/servlet/integrations/cors.html)을 따른다.
+
+## 인증 통합 이후 변경
+
+현재는 User 인증의 HS256 토큰을 기도 API에서도 사용한다. 위의 RSA 개발 키와 소셜 미구현 설명은 이전 개발 흐름이다. 최신 실행·업그레이드·토큰·Redis·명단 적재·redirect 계약은 [인증·기도 통합 안내](auth-prayer-integration.md)를 따른다. `compose.dev.yaml`은 더 이상 RSA 공개 키를 마운트하지 않는다.

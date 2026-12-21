@@ -30,19 +30,40 @@ public class PrayerService {
     }
 
     public Options options(long userId) {
-        repository.viewer(userId);
+        var viewer=repository.viewer(userId);
         var groups=repository.groups(userId);
         var visibilities=new ArrayList<>(List.of(Visibility.PRIVATE,Visibility.INTERCESSION));
         if (!groups.isEmpty()) visibilities.addAll(List.of(Visibility.UNIT_LEADERS,Visibility.UNIT_MEMBERS));
-        return new Options(CATEGORIES,List.of(Term.values()),visibilities,groups,repository.activeIntercession(intercessionUnitId));
+        return new Options(CATEGORIES,List.of(Term.values()),visibilities,groups,repository.activeIntercession(intercessionUnitId),repository.profile(viewer),repository.feedGroups(viewer));
+    }
+
+    public List<CellSummary> cells(long userId) {
+        var viewer=repository.viewer(userId);
+        var led=repository.ledCells(userId);
+        if (!viewer.clergy() && led.isEmpty()) throw new PrayerException(HttpStatus.FORBIDDEN,"CELL_ACCESS_DENIED","셀 리더·부리더와 사역자만 볼 수 있어요.");
+        LocalDate week=LocalDate.now(clock.withZone(KST)).with(java.time.DayOfWeek.MONDAY);
+        return repository.cells(led,viewer.clergy(),week);
+    }
+
+    public List<CellMember> cellMembers(long userId, long unitId) {
+        // Reuse the same server-side scope as the summary endpoint.
+        if (cells(userId).stream().noneMatch(cell -> cell.id()==unitId)) throw PrayerException.notFound();
+        return repository.cellMembers(unitId);
     }
 
     public Page<Post> list(long userId, Long unitId, Set<String> categories, Term term,
                            boolean prayed, boolean mine, int page, int size) {
+        return list(userId,unitId,categories,term,prayed,mine,page,size,null,null,null);
+    }
+    public Page<Post> list(long userId, Long unitId, Set<String> categories, Term term,
+                           boolean prayed, boolean mine, int page, int size,
+                           FeedScope scope, GroupType groupType, PostStatus status) {
         validatePage(page,size);validateCategories(categories,false);
         var viewer=repository.viewer(userId);
+        if (scope==FeedScope.INTERCESSION && !repository.profile(viewer).canViewIntercession())
+            throw new PrayerException(HttpStatus.FORBIDDEN,"INTERCESSION_ACCESS_DENIED","중보기도팀과 사역자만 볼 수 있어요.");
         var selection=repository.list(viewer,clergySharedAccess,historicalAccess,unitId,categories,
-            term==null?null:term.name(),prayed,mine,false,page,size);
+            term==null?null:term.name(),prayed,mine,false,page,size,scope,groupType,status);
         return new Page<>(views(selection.posts(),viewer),selection.total(),page,size);
     }
     public AnswerNews answerNews(long userId) {

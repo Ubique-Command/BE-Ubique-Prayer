@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.config.Customizer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import com.ubique.prayer.prayer.PrayerPrincipal;
 import java.util.List;
@@ -29,6 +30,8 @@ import org.springframework.security.oauth2.client.web.DefaultOAuth2Authorization
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
+import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.web.cors.CorsConfiguration;
@@ -110,7 +113,7 @@ public class SecurityConfig {
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(AbstractHttpConfigurer::disable)
             .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt ->
-                jwt.decoder(jwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())
+                jwt.decoder(jwtDecoder).jwtAuthenticationConverter(prayerJwtAuthenticationConverter())
             ))
             .oauth2Login(oauth2 -> oauth2
                 // 카카오 응답을 KakaoOAuth2User로 변환
@@ -171,6 +174,17 @@ public class SecurityConfig {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
         converter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
         return converter;
+    }
+
+    private Converter<Jwt, ? extends AbstractAuthenticationToken> prayerJwtAuthenticationConverter() {
+        JwtGrantedAuthoritiesConverter authoritiesConverter = new JwtGrantedAuthoritiesConverter();
+        authoritiesConverter.setAuthoritiesClaimName("authorities");
+        authoritiesConverter.setAuthorityPrefix("");
+        return jwt -> UsernamePasswordAuthenticationToken.authenticated(
+                new PrayerPrincipal(Long.parseLong(jwt.getSubject())),
+                jwt,
+                authoritiesConverter.convert(jwt)
+        );
     }
 
     private OAuth2AuthorizationRequestResolver kakaoAuthorizationRequestResolver(

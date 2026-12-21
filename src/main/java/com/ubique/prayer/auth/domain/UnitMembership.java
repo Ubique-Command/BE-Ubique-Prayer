@@ -36,4 +36,6 @@ public class UnitMembership {
         this.unitId = unitId;
         this.joinedAt = OffsetDateTime.now();
     }
+
+    public Long getUnitId() { return unitId; }
 }

@@ -7,11 +7,25 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 
-public interface CommunityUnitRepository
-        extends JpaRepository<CommunityUnit, Long> {
+public interface CommunityUnitRepository extends JpaRepository<CommunityUnit, Long> {
 
     List<CommunityUnit> findAllByUnitTypeAndStatusOrderByUnitNameAsc(
             UnitType unitType,
             UnitStatus status
+    );
+
+    List<CommunityUnit> findAllByOrderByUnitTypeAscUnitNameAsc();
+
+    boolean existsByUnitTypeAndUnitNameIgnoreCaseAndStatus(
+            UnitType unitType,
+            String unitName,
+            UnitStatus status
+    );
+
+    boolean existsByUnitTypeAndUnitNameIgnoreCaseAndStatusAndUnitIdNot(
+            UnitType unitType,
+            String unitName,
+            UnitStatus status,
+            Long excludedUnitId
     );
 }

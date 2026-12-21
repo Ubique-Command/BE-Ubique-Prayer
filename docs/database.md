@@ -79,6 +79,7 @@
 | --- | --- | --- | --- |
 | `user_id` | `bigint` | O | 사용자 PK |
 | `name` | `varchar(100)` | O | 사용자 이름 |
+| `name_suffix` | `varchar(10)` | X | 명단에서 동명이인을 구분하는 보조 표기. 실제 이름과 분리해 저장 |
 | `email` | `varchar(320)` | O | 연락용 이메일. 대소문자를 구분하지 않는 UNIQUE |
 | `birth` | `date` | O | 생년월일 |
 | `profile_image_key` | `text` | X | R2에 저장된 프로필 이미지 Object Key |

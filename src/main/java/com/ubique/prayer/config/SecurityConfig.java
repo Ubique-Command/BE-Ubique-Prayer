@@ -7,6 +7,9 @@ import com.ubique.prayer.auth.oauth.KakaoOAuth2UserService;
 import com.ubique.prayer.auth.service.AuthService;
 import com.ubique.prayer.auth.service.JwtTokenService;
 import org.springframework.context.annotation.Bean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.annotation.Order;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.config.Customizer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -36,12 +39,43 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     @Bean
+    @Order(1)
+    @ConditionalOnProperty(name = "app.admin.enabled", havingValue = "true")
+    SecurityFilterChain adminSecurityFilterChain(HttpSecurity http,
+            @Qualifier("adminJwtDecoder") JwtDecoder adminJwtDecoder) throws Exception {
+        http
+            .securityMatcher(request -> {
+                String path = request.getServletPath();
+                boolean adminApi = path.startsWith("/api/admin/") && !"/api/admin/login".equals(path);
+                boolean cellWrite = "POST".equals(request.getMethod())
+                        && ("/api/community-units/cells/create".equals(path)
+                        || "/api/community-units/cells/modify".equals(path));
+                boolean cellDelete = "DELETE".equals(request.getMethod())
+                        && path.matches("/api/community-units/cells/[0-9]+");
+                return adminApi || cellWrite || cellDelete;
+            })
+            .cors(Customizer.withDefaults())
+            .csrf(AbstractHttpConfigurer::disable)
+            .authorizeHttpRequests(authorize -> authorize
+                    .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                    .anyRequest().hasAuthority("ROLE_ADMIN"))
+            .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt -> jwt
+                    .decoder(adminJwtDecoder)
+                    .jwtAuthenticationConverter(jwtAuthenticationConverter())))
+            .exceptionHandling(exceptions -> exceptions
+                    .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+        return http.build();
+    }
+    @Bean
+    @Order(2)
     SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             ClientRegistrationRepository clientRegistrationRepository,
             KakaoOAuth2UserService kakaoOAuth2UserService,
             AuthService authService,
             JwtTokenService jwtTokenService,
+            @Qualifier("jwtDecoder") JwtDecoder jwtDecoder,
             @Value("${app.frontend.base-url}") String frontendBaseUrl
     ) throws Exception {
         String frontendUrl = frontendBaseUrl.replaceAll("/+$", "");
@@ -49,12 +83,14 @@ public class SecurityConfig {
             .cors(Customizer.withDefaults())
             .csrf(AbstractHttpConfigurer::disable)
             .authorizeHttpRequests(authorize -> authorize
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers(HttpMethod.GET,
                     "/actuator/health",
                     "/actuator/health/**",
                     "/oauth2/**",
                     "/api/auth/kakao",
                     "/api/community-units/cells",
+                    "/api/community-units/ministries",
                     "/login/oauth2/**",
                     "/v3/api-docs",
                     "/v3/api-docs/**",
@@ -63,12 +99,18 @@ public class SecurityConfig {
                     "/swagger-ui/**",
                     "/api/auth/dev/signup-ticket"
                 ).permitAll()
-                .requestMatchers(HttpMethod.POST, "/api/auth/signup-profile", "/api/auth/signup", "/api/auth/refresh", "/api/prayers", "/api/prayers/**").permitAll()
+                .requestMatchers(HttpMethod.POST
+                        , "/api/admin/login"
+                        , "/api/auth/signup-profile"
+                        , "/api/auth/signup"
+                        , "/api/auth/refresh"
+                        , "/api/prayers"
+                        , "/api/prayers/**").permitAll()
                 .anyRequest().authenticated())
             .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .requestCache(AbstractHttpConfigurer::disable)
             .oauth2ResourceServer(resourceServer -> resourceServer.jwt(jwt ->
-                jwt.jwtAuthenticationConverter(jwtAuthenticationConverter())
+                jwt.decoder(jwtDecoder).jwtAuthenticationConverter(jwtAuthenticationConverter())
             ))
             .oauth2Login(oauth2 -> oauth2
                 // 카카오 응답을 KakaoOAuth2User로 변환
@@ -122,21 +164,6 @@ public class SecurityConfig {
         return http.build();
     }
 
-//    @Bean
-//    CorsConfigurationSource corsConfigurationSource(@Value("${app.frontend.base-url}") String frontendBaseUrl) {
-//        String frontendOrigin = frontendBaseUrl.replaceAll("/+$", "");
-//        CorsConfiguration configuration = new CorsConfiguration();
-//        configuration.setAllowedOrigins(List.of(frontendOrigin));
-//        configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-//        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
-//        configuration.setAllowCredentials(true);
-//
-//        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
-//        source.registerCorsConfiguration("/**", configuration);
-//        return source;
-//    }
-
-
     private JwtAuthenticationConverter jwtAuthenticationConverter() {
         JwtGrantedAuthoritiesConverter authoritiesConverter = new JwtGrantedAuthoritiesConverter();
         authoritiesConverter.setAuthoritiesClaimName("authorities");
@@ -145,6 +172,7 @@ public class SecurityConfig {
         converter.setJwtGrantedAuthoritiesConverter(authoritiesConverter);
         return converter;
     }
+
     private OAuth2AuthorizationRequestResolver kakaoAuthorizationRequestResolver(
             ClientRegistrationRepository clientRegistrationRepository
     ) {
@@ -160,10 +188,3 @@ public class SecurityConfig {
         return resolver;
     }
 }
-
-
-
-
-
-
-

@@ -26,6 +26,7 @@ public class SignupProfileController {
         return ResponseEntity.ok(new SignupProfileResponse(
                 profile.name(),
                 profile.phoneNumber(),
+                profile.birthDate(),
                 profile.email() != null && !profile.email().isBlank()
         ));
     }

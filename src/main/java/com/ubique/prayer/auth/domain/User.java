@@ -14,7 +14,7 @@ import jakarta.persistence.Table;
 
 @Entity
 @Table(name = "users")
-public class UserAccount {
+public class User {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "user_id")
@@ -22,6 +22,9 @@ public class UserAccount {
 
     @Column(name = "name", nullable = false, length = 100)
     private String name;
+
+    @Column(name = "name_suffix", length = 10)
+    private String nameSuffix;
 
     @Column(name = "email", nullable = false, length = 320)
     private String email;
@@ -44,10 +47,15 @@ public class UserAccount {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
-    protected UserAccount() { }
+    protected User() { }
 
-    public UserAccount(String name, String email, LocalDate birth, String phoneNumber, Long baseRoleId) {
+    public User(String name, String email, LocalDate birth, String phoneNumber, Long baseRoleId) {
+        this(name, null, email, birth, phoneNumber, baseRoleId);
+    }
+
+    public User(String name, String nameSuffix, String email, LocalDate birth, String phoneNumber, Long baseRoleId) {
         this.name = name;
+        this.nameSuffix = nameSuffix;
         this.email = email;
         this.birth = birth;
         this.phoneNumber = phoneNumber;
@@ -69,10 +77,16 @@ public class UserAccount {
 
     public Long getUserId() { return userId; }
     public String getName() { return name; }
+    public String getNameSuffix() { return nameSuffix; }
     public String getEmail() { return email; }
     public LocalDate getBirth() { return birth; }
     public String getPhoneNumber() { return phoneNumber; }
     public Long getBaseRoleId() { return baseRoleId; }
     public String getStatus() { return status; }
+
+    public Object getUnitId() {
+        return null;
+    }
 }
+
 

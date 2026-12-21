@@ -16,10 +16,10 @@ import java.util.UUID;
 
 import com.ubique.prayer.auth.domain.RefreshToken;
 import com.ubique.prayer.auth.domain.Role;
-import com.ubique.prayer.auth.domain.UserAccount;
+import com.ubique.prayer.auth.domain.User;
 import com.ubique.prayer.auth.repository.RefreshTokenRepository;
 import com.ubique.prayer.auth.repository.RoleRepository;
-import com.ubique.prayer.auth.repository.UserAccountRepository;
+import com.ubique.prayer.auth.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.jwt.JwsHeader;
@@ -37,7 +37,7 @@ public class JwtTokenService {
     private static final Duration REFRESH_TOKEN_TTL = Duration.ofDays(14);
 
     private final JwtEncoder jwtEncoder;
-    private final UserAccountRepository userAccountRepository;
+    private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final RefreshTokenRepository refreshTokenRepository;
     private final SecureRandom secureRandom = new SecureRandom();
@@ -46,14 +46,14 @@ public class JwtTokenService {
 
     public JwtTokenService(
             JwtEncoder jwtEncoder,
-            UserAccountRepository userAccountRepository,
+            UserRepository userRepository,
             RoleRepository roleRepository,
             RefreshTokenRepository refreshTokenRepository,
             @Value("${app.jwt.issuer}") String issuer,
             @Value("${app.cookie.secure:true}") boolean secureCookie
     ) {
         this.jwtEncoder = jwtEncoder;
-        this.userAccountRepository = userAccountRepository;
+        this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.refreshTokenRepository = refreshTokenRepository;
         this.issuer = issuer;
@@ -63,7 +63,7 @@ public class JwtTokenService {
     // JWT token 발급
     @Transactional
     public IssuedTokens issueForUser(Long userId) {
-        UserAccount user = userAccountRepository.findById(userId)
+        User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalStateException("회원정보 없음 - 계정 없음"));
         Role role = roleRepository.findById(user.getBaseRoleId())
                 .orElseThrow(() -> new IllegalStateException("회원정보 없음 - 역할 없음"));
@@ -90,7 +90,7 @@ public class JwtTokenService {
 
         storedToken.revoke(now);
         refreshTokenRepository.save(storedToken);
-        UserAccount user = userAccountRepository.findById(storedToken.getUserId())
+        User user = userRepository.findById(storedToken.getUserId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User account not found"));
         if (!"ACTIVE".equals(user.getStatus())) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "User account is inactive");
@@ -100,7 +100,7 @@ public class JwtTokenService {
         return issueFor(user, role, storedToken.getTokenFamilyId());
     }
 
-    private IssuedTokens issueFor(UserAccount user, Role role, UUID tokenFamilyId) {
+    private IssuedTokens issueFor(User user, Role role, UUID tokenFamilyId) {
         Instant issuedAt = Instant.now();
         Instant expiresAt = issuedAt.plus(ACCESS_TOKEN_TTL);
         String accessToken = jwtEncoder.encode(JwtEncoderParameters.from(

@@ -2,6 +2,7 @@ package com.ubique.prayer.auth.controller;
 
 import java.net.URI;
 
+import com.ubique.prayer.auth.dto.SignupRequest;
 import com.ubique.prayer.auth.service.AuthService;
 import com.ubique.prayer.auth.service.JwtTokenService;
 import jakarta.validation.Valid;
@@ -35,7 +36,7 @@ public class AuthController {
 
     @PostMapping("/signup")
     public ResponseEntity<AuthTokenResponse> signup(@Valid @RequestBody SignupRequest request) {
-        AuthService.RegisteredMember member = authService.completeSignup(request);
+        AuthService.RegisteredMember member = authService.signup(request);
         return tokenResponse(jwtTokenService.issueForUser(member.userId()));
     }
 

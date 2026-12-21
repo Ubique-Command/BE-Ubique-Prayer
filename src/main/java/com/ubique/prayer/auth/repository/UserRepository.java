@@ -1,8 +1,9 @@
 package com.ubique.prayer.auth.repository;
 
-import com.ubique.prayer.auth.domain.UserAccount;
+import com.ubique.prayer.auth.domain.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 
-public interface UserAccountRepository extends JpaRepository<UserAccount, Long> {
+public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByEmailIgnoreCase(String email);
 }
+

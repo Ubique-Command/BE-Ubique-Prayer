@@ -17,13 +17,13 @@ public class CorsConfig {
             .map(String::trim).filter(origin -> !origin.isEmpty()).toList();
         var source = new UrlBasedCorsConfigurationSource();
 
-        // Prayer APIs use bearer tokens and do not require browser cookies.
+        // Browser API requests use credentials from the explicitly allowed origins.
         var prayerConfiguration = new CorsConfiguration();
         prayerConfiguration.setAllowedOrigins(origins);
         prayerConfiguration.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
         prayerConfiguration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         prayerConfiguration.setExposedHeaders(List.of("Location"));
-        prayerConfiguration.setAllowCredentials(false);
+        prayerConfiguration.setAllowCredentials(true);
         prayerConfiguration.setMaxAge(3600L);
         source.registerCorsConfiguration("/api/prayers", prayerConfiguration);
         source.registerCorsConfiguration("/api/prayers/**", prayerConfiguration);

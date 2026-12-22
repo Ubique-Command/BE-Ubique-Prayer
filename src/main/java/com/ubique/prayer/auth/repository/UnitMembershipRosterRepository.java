@@ -10,7 +10,7 @@ public class UnitMembershipRosterRepository {
     private static final String FIND_UNIT_IDS = """
             SELECT unit_id
             FROM public.unit_memberships_roster
-            WHERE user_name = ? AND user_name_suffix = ?
+            WHERE user_name = ? AND user_name_suffix IS NOT DISTINCT FROM ?
             ORDER BY unit_id
             """;
 

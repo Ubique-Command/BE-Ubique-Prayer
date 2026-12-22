@@ -31,9 +31,22 @@ jobs:
 
       - name: Set up Gradle and validate wrapper
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-disabled: false
+          # Save caches on branch pushes; pull requests only restore them.
+          cache-read-only: ${{ github.event_name != 'push' }}
 
       - name: Build without tests
         run: ./gradlew build -x test --no-daemon --console=plain
 
-      - name: Verify backend Docker image builds
-        run: docker build --tag ubique-prayer-backend:ci .
+      - name: Package existing JAR into Docker image
+        shell: bash
+        run: |
+          mapfile -t jars < <(find build/libs -maxdepth 1 -type f -name '*.jar' ! -name '*-plain.jar')
+          if [ "${#jars[@]}" -ne 1 ]; then
+            echo "Expected exactly one executable JAR, found ${#jars[@]}."
+            exit 1
+          fi
+          artifact_dir=$(mktemp -d "$RUNNER_TEMP/ubique-image.XXXXXX")
+          cp "${jars[0]}" "$artifact_dir/app.jar"
+          docker build --target ci --build-context "ci-artifact=$artifact_dir" --tag ubique-prayer-backend:ci .

@@ -26,7 +26,7 @@ public class UnitMembership {
     @Column(name = "joined_at", nullable = false, updatable = false)
     private OffsetDateTime joinedAt;
 
-    @Column(name = "ended_at", nullable = false, updatable = false)
+    @Column(name = "ended_at")
     private OffsetDateTime endedAt;
 
     protected UnitMembership() { }

@@ -350,8 +350,8 @@ Docker는 `docker compose up -d --wait backend`로 변경한 환경변수를 반
 `.github/workflows/ci.yml`은 push, pull request, 수동 실행 시 다음 작업을 수행한다.
 
 1. 소스를 받고 Java 21·Gradle 환경을 준비한다.
-2. Gradle Wrapper를 검증하고 `./gradlew build`로 임시 PostgreSQL 통합 테스트와 JAR 빌드를 수행한다.
-3. `docker build`로 백엔드 이미지가 빌드되는지 확인한다.
+2. Gradle Wrapper를 검증하고 `setup-gradle`로 Gradle 배포본·의존성 캐시를 복원한 뒤 `./gradlew build -x test --no-daemon --console=plain`으로 빌드한다. 현재 CI에서는 테스트를 실행하지 않는다. 브랜치 push는 캐시를 저장하고 pull request와 수동 실행은 읽기만 한다.
+3. 실행 JAR 한 개를 별도 빌드 컨텍스트로 전달하고 `docker build --target ci --build-context ci-artifact=<JAR 디렉터리>`로 이미지에 넣는다. Docker 안에서 Gradle을 다시 실행하지 않아 의존성을 중복 다운로드하지 않는다. 일반 `docker build`와 Docker Compose는 기존처럼 소스에서 JAR를 빌드한다.
 
 GitHub 호스팅 Linux 러너의 Docker를 사용한다. 개인 `.env` 파일이나 DB 비밀번호용 GitHub Secrets는 필요하지 않다.
 사용하는 Actions의 버전은 릴리스의 전체 커밋 SHA로 고정되어 있다.

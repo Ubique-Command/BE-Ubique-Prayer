@@ -6,6 +6,9 @@ import java.util.*;
 
 public final class PrayerDtos {
     private PrayerDtos() {}
+    public enum FeedScope { GROUP, INTERCESSION }
+    public enum PostStatus { OPEN, ANSWERED }
+    public enum GroupType { CELL, MINISTRY }
     public enum Visibility { PRIVATE, UNIT_LEADERS, UNIT_MEMBERS, INTERCESSION }
     public enum Term {
         SHORT(60), MEDIUM(182), LONG(365);
@@ -28,7 +31,10 @@ public final class PrayerDtos {
     public record Page<T>(List<T> items, long total, int page, int size) {}
     public record Group(long id, String name, String type) {}
     public record Options(List<String> categories, List<Term> terms, List<Visibility> visibilities,
-                          List<Group> groups, boolean intercessionAvailable) {}
+                          List<Group> groups, boolean intercessionAvailable, ViewerProfile viewer, List<Group> feedGroups) {}
+    public record ViewerProfile(long userId, String name, String navigationRole, boolean canViewIntercession) {}
+    public record CellSummary(long id, String name, long members, long prayers, long prayedThisWeek, long answered) {}
+    public record CellMember(long userId, String name, String role, long prayers) {}
     public record Author(long id, String name) {}
     public record Post(long id, String title, String body, Set<String> categories, String otherCategory,
                        String term, String visibility, Long targetUnitId, String group,

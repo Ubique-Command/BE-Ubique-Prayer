@@ -19,6 +19,12 @@ public class PrayerController {
 
     @GetMapping("/options")
     public Data<Options> options(Authentication auth) { return new Data<>(service.options(user(auth))); }
+    @GetMapping("/cells")
+    public Data<java.util.List<CellSummary>> cells(Authentication auth) { return new Data<>(service.cells(user(auth))); }
+    @GetMapping("/cells/{unitId}/members")
+    public Data<java.util.List<CellMember>> cellMembers(Authentication auth,@PathVariable @Positive long unitId) {
+        return new Data<>(service.cellMembers(user(auth),unitId));
+    }
     @GetMapping
     public Data<Page<Post>> list(Authentication auth,
         @RequestParam(required=false) @Positive Long unitId,
@@ -26,8 +32,11 @@ public class PrayerController {
         @RequestParam(required=false) Term term,
         @RequestParam(defaultValue="false") boolean onlyPrayed,
         @RequestParam(defaultValue="false") boolean mine,
+        @RequestParam(required=false) FeedScope scope,
+        @RequestParam(required=false) GroupType groupType,
+        @RequestParam(required=false) PostStatus status,
         @RequestParam(defaultValue="0") int page,@RequestParam(defaultValue="20") int size) {
-        return new Data<>(service.list(user(auth),unitId,categories,term,onlyPrayed,mine,page,size));
+        return new Data<>(service.list(user(auth),unitId,categories,term,onlyPrayed,mine,page,size,scope,groupType,status));
     }
     @GetMapping("/answer-news")
     public Data<AnswerNews> answerNews(Authentication auth) { return new Data<>(service.answerNews(user(auth))); }
@@ -60,8 +69,17 @@ public class PrayerController {
         return new Data<>(service.addUpdate(user(auth),id,request));
     }
     private long user(Authentication auth) {
-        if(auth==null || !auth.isAuthenticated() || !(auth.getPrincipal() instanceof PrayerPrincipal principal))
-            throw new PrayerException(HttpStatus.UNAUTHORIZED,"AUTHENTICATION_REQUIRED","검증된 사용자 인증이 필요해요.");
-        return principal.userId();
+        if (auth != null && auth.isAuthenticated()) {
+            if (auth.getPrincipal() instanceof PrayerPrincipal principal && principal.userId() > 0)
+                return principal.userId();
+            // Consume the existing auth module's verified JWT; do not change its decoder or converter.
+            if (auth instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt) {
+                try {
+                    long id = Long.parseLong(jwt.getToken().getSubject());
+                    if (id > 0 && jwt.getToken().getExpiresAt() != null) return id;
+                } catch (NumberFormatException ignored) { }
+            }
+        }
+        throw new PrayerException(HttpStatus.UNAUTHORIZED,"AUTHENTICATION_REQUIRED","검증된 사용자 인증이 필요해요.");
     }
 }

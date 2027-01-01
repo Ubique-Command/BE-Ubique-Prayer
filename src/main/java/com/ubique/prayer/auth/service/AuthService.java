@@ -29,7 +29,6 @@ import com.ubique.prayer.communityunit.domain.UnitStatus;
 import com.ubique.prayer.communityunit.domain.UnitType;
 import com.ubique.prayer.communityunit.repository.CommunityUnitRepository;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
@@ -181,7 +180,7 @@ public class AuthService {
                                                                                                        , UnitStatus.ACTIVE)
                                     .stream()
         // 1-1-2. 클라이언트가 보내온 셀 정보(셀의 unit_id)와 맞는지 대사
-                                    .filter(unit -> unit.getUnitId().equals(request.cellId()))
+                                    .filter(unit -> unit.getUnitId().equals(request.unitId()))
         // 1-1-3. unit_memberships_roster와 정합성 체크
                                     .filter(unit -> rosterUnitIds.contains(unit.getUnitId()))
                                     .findFirst()

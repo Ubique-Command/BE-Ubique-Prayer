@@ -48,6 +48,14 @@ public class CommunityUnitService {
                 .toList();
     }
 
+    public List<CommunityUnitOptionResponse> getActiveTeams() {
+        return communityUnitRepository
+                .findAllByUnitTypeAndStatusOrderByUnitNameAsc(UnitType.TEAM, UnitStatus.ACTIVE)
+                .stream()
+                .map(this::toOptionResponse)
+                .toList();
+    }
+
     public List<AdminCommunityUnitResponse> getAllUnits() {
         return communityUnitRepository.findAllByOrderByUnitTypeAscUnitNameAsc().stream()
                 .map(unit

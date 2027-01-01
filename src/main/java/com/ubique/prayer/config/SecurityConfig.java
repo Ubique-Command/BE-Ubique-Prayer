@@ -94,6 +94,7 @@ public class SecurityConfig {
                     "/api/auth/kakao",
                     "/api/community-units/cells",
                     "/api/community-units/ministries",
+                    "/api/community-units/teams",
                     "/login/oauth2/**",
                     "/v3/api-docs",
                     "/v3/api-docs/**",

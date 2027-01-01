@@ -14,7 +14,7 @@ public record SignupRequest(
         @NotBlank @Size(max = 100) String name,
         @NotBlank @Size(max = 11) String phoneNumber,
         @Past LocalDate birth,
-        @NotNull @Positive Long cellId,
+        @NotNull @Positive Long unitId,
         List<@NotNull @Positive Long> teamIds
 ) { }
 

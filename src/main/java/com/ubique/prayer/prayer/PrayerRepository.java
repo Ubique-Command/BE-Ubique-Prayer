@@ -11,35 +11,99 @@ class PrayerRepository {
     @PersistenceContext private EntityManager em;
 
     record Viewer(long id, String name, boolean clergy) {}
-    record Metadata(String authorName, String group, long prayers, boolean hasPrayed, boolean today, long hearts) {}
+    record Metadata(String authorName, String group, long prayers, boolean hasPrayed, boolean today,
+                    long hearts, long participants, boolean unread) {}
 
-    // The same predicate gates list, detail, answer news and interactions before pagination.
-    private static final String ACCESS = """
-        p.deleted_at IS NULL AND (p.author_id = :viewer OR
-        (p.visibility <> 'PRIVATE' AND (:clergy = true OR
-          (p.visibility IN ('UNIT_MEMBERS','UNIT_LEADERS') AND EXISTS (
-            SELECT 1 FROM community_units u JOIN unit_memberships m ON m.unit_id=u.unit_id
-            WHERE u.unit_id=p.target_unit_id AND u.status='ACTIVE'
-              AND u.unit_type IN ('NEWCOMER','CELL','MINISTRY')
-              AND m.user_id=:viewer AND m.ended_at IS NULL AND m.joined_at<=CURRENT_TIMESTAMP
-              AND (:history = true OR m.joined_at<=p.created_at)
-              AND (p.visibility='UNIT_MEMBERS' OR EXISTS (
+    // Constrain a group filter and its authority to the SAME audience row. A grant from
+    // a team cannot reveal that the same prayer was shared with another cell's leaders.
+    private static final String AUDIENCE = """
+        SELECT 1 FROM prayer_audiences a JOIN community_units u ON u.unit_id=a.unit_id
+        WHERE a.prayer_id=p.prayer_id AND u.status='ACTIVE'
+          AND ((a.visibility='INTERCESSION' AND u.unit_type='INTERCESSION')
+            OR (a.visibility IN ('UNIT_MEMBERS','UNIT_LEADERS') AND u.unit_type IN ('CELL','NEWCOMER','MINISTRY','TEAM')))
+          AND (:clergy=true OR p.author_id=:viewer OR EXISTS (
+            SELECT 1 FROM unit_memberships m
+            WHERE m.unit_id=a.unit_id AND m.user_id=:viewer AND m.ended_at IS NULL
+              AND m.joined_at<=CURRENT_TIMESTAMP AND (:history=true OR m.joined_at<=p.created_at)
+              AND (a.visibility<>'UNIT_LEADERS' OR EXISTS (
                 SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id=ur.role_id
-                WHERE ur.user_id=:viewer AND ur.unit_id=u.unit_id AND ur.ended_at IS NULL
-                  AND ur.assigned_at<=CURRENT_TIMESTAMP
-                  AND (:history = true OR ur.assigned_at<=p.created_at)
+                WHERE ur.user_id=m.user_id AND ur.unit_id=a.unit_id AND ur.ended_at IS NULL
+                  AND ur.assigned_at<=CURRENT_TIMESTAMP AND (:history=true OR ur.assigned_at<=p.created_at)
                   AND ((u.unit_type IN ('NEWCOMER','CELL') AND r.code IN ('CELL_LEADER','CELL_ASSISTANT'))
-                    OR (u.unit_type='MINISTRY' AND r.code IN ('MINISTRY_LEADER','MINISTRY_ASSISTANT'))))))) OR
-          (p.visibility='INTERCESSION' AND EXISTS (
-            SELECT 1 FROM community_units u JOIN unit_memberships m ON m.unit_id=u.unit_id
-            WHERE u.unit_id=p.intercession_unit_id AND u.unit_type='INTERCESSION' AND u.status='ACTIVE'
-              AND m.user_id=:viewer AND m.ended_at IS NULL AND m.joined_at<=CURRENT_TIMESTAMP
-              AND (:history = true OR m.joined_at<=p.created_at))))))
+                    OR (u.unit_type IN ('MINISTRY','TEAM') AND r.code IN ('MINISTRY_LEADER','MINISTRY_ASSISTANT')))
+              ))
+          ))
         """;
+
+    private static final String ACCESS = """
+        p.deleted_at IS NULL AND (p.author_id=:viewer OR
+        (p.visibility<>'PRIVATE' AND (:clergy=true OR EXISTS (
+        """ + AUDIENCE + "))))";
+
+    // A requester update is relevant only to previous intercessors. Encouragement
+    // requires a different commenter who had prayed by the time they commented.
+    private static final String UNREAD = """
+        EXISTS (SELECT 1 FROM prayer_comments c
+          WHERE c.prayer_id=p.prayer_id AND c.deleted_at IS NULL AND NOT c.is_anonymous
+            AND c.author_id<>:viewer AND (p.author_id=:viewer OR c.author_id=p.author_id)
+            AND c.comment_id>coalesce((SELECT x.through_id FROM prayer_comment_reads x
+                WHERE x.prayer_id=p.prayer_id AND x.user_id=:viewer),0)
+            AND EXISTS (SELECT 1 FROM prayer_reactions r WHERE r.prayer_id=p.prayer_id
+                AND r.user_id=CASE WHEN p.author_id=:viewer THEN c.author_id ELSE :viewer END
+                AND r.created_at<=c.created_at))
+        """;
+
+    Notices notices(Viewer viewer, boolean clergy, boolean history) {
+        var row=rows("""
+            SELECT coalesce(bool_or(p.author_id<>:viewer),false),coalesce(bool_or(p.author_id=:viewer),false)
+            FROM prayer_posts p WHERE
+            """ + ACCESS + " AND " + UNREAD, accessArgs(viewer,clergy,history)).getFirst();
+        return new Notices((boolean)row[0],(boolean)row[1]);
+    }
+
+    private String categoryAndTerm(Map<String,Object> args, Set<String> categories, String term) {
+        String where="";
+        if (!categories.isEmpty()) {
+            where+=" AND EXISTS (SELECT 1 FROM prayer_post_categories c WHERE c.prayer_id=p.prayer_id AND c.category IN (:categories))";
+            args.put("categories",categories);
+        }
+        if (term!=null) { where+=" AND p.term=:term"; args.put("term",term); }
+        return where;
+    }
+
+    // Return only the directory and visible totals. Fetch the selected person's posts on demand.
+    List<Member> members(Viewer viewer, boolean clergy, boolean history, long unitId,
+                         Set<String> categories, Term term) {
+        var args=accessArgs(viewer,clergy,history);
+        args.put("unit",unitId);
+        String filters=categoryAndTerm(args,categories,term==null?null:term.name());
+        String sql="""
+            WITH current_members AS (
+                SELECT v.user_id,v.name,v.name_suffix FROM users v
+                JOIN unit_memberships m ON m.user_id=v.user_id
+                WHERE v.status='ACTIVE' AND m.unit_id=:unit AND m.ended_at IS NULL AND m.joined_at<=CURRENT_TIMESTAMP
+            ), visible_totals AS (
+                SELECT p.author_id,count(*) AS total FROM prayer_posts p
+                WHERE p.deleted_at IS NULL AND p.visibility<>'PRIVATE' AND EXISTS (
+            """ + AUDIENCE + " AND a.unit_id=:unit AND a.visibility<>'INTERCESSION')" + filters + " " + """
+                GROUP BY p.author_id
+            )
+            SELECT m.user_id,concat(m.name,m.name_suffix),coalesce(t.total,0)
+            FROM current_members m LEFT JOIN visible_totals t ON t.author_id=m.user_id
+            UNION ALL
+            SELECT NULL,concat(r.user_name,r.user_name_suffix),0 FROM unit_memberships_roster r
+            WHERE r.unit_id=:unit AND NOT EXISTS (
+                SELECT 1 FROM users v WHERE v.name=r.user_name
+                AND v.name_suffix IS NOT DISTINCT FROM r.user_name_suffix)
+            ORDER BY 2,1
+            """;
+        return rows(sql,args).stream()
+            .map(r -> new Member(r[0]==null?null:number(r[0]),(String)r[1],number(r[2]))).toList();
+    }
 
     Viewer viewer(long id) {
         var rows = rows("""
-            SELECT u.user_id,u.name,r.code FROM users u JOIN roles r ON r.role_id=u.base_role_id
+            SELECT u.user_id,concat(u.name,u.name_suffix),r.code FROM users u JOIN roles r ON r.role_id=u.base_role_id
             WHERE u.user_id=:id AND u.status='ACTIVE'
             """, Map.of("id", id));
         if (rows.isEmpty()) throw new PrayerException(org.springframework.http.HttpStatus.FORBIDDEN,
@@ -53,7 +117,8 @@ class PrayerRepository {
             SELECT u.unit_id,u.name,u.unit_type FROM community_units u
             JOIN unit_memberships m ON m.unit_id=u.unit_id
             WHERE m.user_id=:id AND m.ended_at IS NULL AND m.joined_at<=CURRENT_TIMESTAMP
-              AND u.status='ACTIVE' AND u.unit_type IN ('NEWCOMER','CELL','MINISTRY')
+              AND u.status='ACTIVE' AND u.unit_type IN ('NEWCOMER','CELL','MINISTRY','TEAM')
+              AND NOT (u.unit_type='TEAM' AND u.name='중보기도팀')
             ORDER BY CASE WHEN u.unit_type IN ('CELL','NEWCOMER') THEN 0 ELSE 1 END,m.joined_at,u.unit_id
             """, Map.of("id", userId)).stream()
             .map(r -> new Group(number(r[0]), (String) r[1], (String) r[2])).toList();
@@ -63,8 +128,9 @@ class PrayerRepository {
         if (!viewer.clergy()) return groups(viewer.id());
         return rows("""
             SELECT unit_id,name,unit_type FROM community_units WHERE status='ACTIVE'
-              AND unit_type IN ('CELL','NEWCOMER','MINISTRY')
-            ORDER BY CASE WHEN unit_type='MINISTRY' THEN 1 ELSE 0 END,name,unit_id
+              AND unit_type IN ('CELL','NEWCOMER','MINISTRY','TEAM')
+              AND NOT (unit_type='TEAM' AND name='중보기도팀')
+            ORDER BY CASE WHEN unit_type IN ('MINISTRY','TEAM') THEN 1 ELSE 0 END,name,unit_id
             """,Map.of()).stream().map(r -> new Group(number(r[0]),(String)r[1],(String)r[2])).toList();
     }
 
@@ -101,13 +167,13 @@ class PrayerRepository {
             SELECT u.unit_id,u.name,
               (SELECT count(DISTINCT m.user_id) FROM unit_memberships m JOIN users v ON v.user_id=m.user_id
                 WHERE m.unit_id=u.unit_id AND m.ended_at IS NULL AND m.joined_at<=CURRENT_TIMESTAMP AND v.status='ACTIVE'),
-              (SELECT count(*) FROM prayer_posts p WHERE p.target_unit_id=u.unit_id AND p.deleted_at IS NULL
-                AND p.visibility IN ('UNIT_MEMBERS','UNIT_LEADERS')),
-              (SELECT count(*) FROM prayer_posts p WHERE p.target_unit_id=u.unit_id AND p.deleted_at IS NULL
-                AND p.visibility IN ('UNIT_MEMBERS','UNIT_LEADERS') AND EXISTS (
+              (SELECT count(*) FROM prayer_posts p WHERE EXISTS (SELECT 1 FROM prayer_audiences a WHERE a.prayer_id=p.prayer_id AND a.unit_id=u.unit_id) AND p.deleted_at IS NULL
+                AND p.visibility<>'PRIVATE'),
+              (SELECT count(*) FROM prayer_posts p WHERE EXISTS (SELECT 1 FROM prayer_audiences a WHERE a.prayer_id=p.prayer_id AND a.unit_id=u.unit_id) AND p.deleted_at IS NULL
+                AND p.visibility<>'PRIVATE' AND EXISTS (
                   SELECT 1 FROM prayer_reactions r WHERE r.prayer_id=p.prayer_id AND r.prayed_on>=:week)),
-              (SELECT count(*) FROM prayer_posts p WHERE p.target_unit_id=u.unit_id AND p.deleted_at IS NULL
-                AND p.visibility IN ('UNIT_MEMBERS','UNIT_LEADERS') AND p.status='ANSWERED')
+              (SELECT count(*) FROM prayer_posts p WHERE EXISTS (SELECT 1 FROM prayer_audiences a WHERE a.prayer_id=p.prayer_id AND a.unit_id=u.unit_id) AND p.deleted_at IS NULL
+                AND p.visibility<>'PRIVATE' AND p.status='ANSWERED')
             FROM community_units u WHERE u.status='ACTIVE' AND u.unit_type IN ('CELL','NEWCOMER')
             """+allowed+" ORDER BY u.name,u.unit_id",args).stream()
             .map(r -> new CellSummary(number(r[0]),(String)r[1],number(r[2]),number(r[3]),number(r[4]),number(r[5]))).toList();
@@ -120,8 +186,8 @@ class PrayerRepository {
                 WHERE ur.user_id=v.user_id AND ur.unit_id=:unit AND ur.ended_at IS NULL
                   AND ur.assigned_at<=CURRENT_TIMESTAMP AND r.code IN ('CELL_LEADER','CELL_ASSISTANT')
                 ORDER BY r.code DESC LIMIT 1),'MEMBER'),
-              (SELECT count(*) FROM prayer_posts p WHERE p.author_id=v.user_id AND p.target_unit_id=:unit
-                AND p.deleted_at IS NULL AND p.visibility IN ('UNIT_MEMBERS','UNIT_LEADERS'))
+              (SELECT count(*) FROM prayer_posts p WHERE p.author_id=v.user_id AND EXISTS (SELECT 1 FROM prayer_audiences a WHERE a.prayer_id=p.prayer_id AND a.unit_id=:unit)
+                AND p.deleted_at IS NULL AND p.visibility<>'PRIVATE')
             FROM users v WHERE v.status='ACTIVE' AND EXISTS (
                 SELECT 1 FROM unit_memberships m WHERE m.user_id=v.user_id AND m.unit_id=:unit
                   AND m.ended_at IS NULL AND m.joined_at<=CURRENT_TIMESTAMP)
@@ -142,40 +208,47 @@ class PrayerRepository {
     record Selection(List<PrayerPost> posts, long total) {}
     Selection list(Viewer viewer, boolean clergyEnabled, boolean history, Long unitId,
                    Set<String> categories, String term, boolean prayed, boolean mine, boolean answered,
-                   int page, int size) {
-        return list(viewer,clergyEnabled,history,unitId,categories,term,prayed,mine,answered,page,size,null,null,null);
-    }
-
-    Selection list(Viewer viewer, boolean clergyEnabled, boolean history, Long unitId,
-                   Set<String> categories, String term, boolean prayed, boolean mine, boolean answered,
-                   int page, int size, FeedScope scope, GroupType groupType, PostStatus status) {
+                   int page, int size, FeedScope scope, GroupType groupType, PostStatus status, Long authorId, LocalDate today) {
         var args = accessArgs(viewer, clergyEnabled, history);
         String where = " WHERE " + ACCESS;
-        if (scope == FeedScope.INTERCESSION) where += " AND p.visibility='INTERCESSION'";
-        if (scope == FeedScope.GROUP) where += " AND p.visibility IN ('UNIT_MEMBERS','UNIT_LEADERS')";
-        if (groupType != null) {
-            where += " AND EXISTS (SELECT 1 FROM community_units scope_unit WHERE scope_unit.unit_id=p.target_unit_id AND "
-                + (groupType == GroupType.CELL ? "scope_unit.unit_type IN ('CELL','NEWCOMER')" : "scope_unit.unit_type='MINISTRY'") + ")";
+        if (scope!=null || unitId!=null || groupType!=null) {
+            where += " AND EXISTS (" + AUDIENCE;
+            if (scope==FeedScope.INTERCESSION) where += " AND a.visibility='INTERCESSION'";
+            if (scope==FeedScope.GROUP || scope==FeedScope.MEMBERS) where += " AND a.visibility<>'INTERCESSION'";
+            if (groupType!=null) where += groupType==GroupType.CELL
+                ? " AND u.unit_type IN ('CELL','NEWCOMER')" : " AND u.unit_type IN ('MINISTRY','TEAM')";
+            if (unitId!=null) {
+                where+=" AND a.unit_id=:unit";
+                args.put("unit",unitId);
+            }
+            where+=")";
         }
-        if (status != null) { where += " AND p.status=:postStatus"; args.put("postStatus",status.name()); }
-        if (mine) where += " AND p.author_id=:viewer";
-        else where += " AND p.visibility<>'PRIVATE'";
-        if (unitId != null) {
-            where += " AND ((p.visibility IN ('UNIT_MEMBERS','UNIT_LEADERS') AND p.target_unit_id=:unit) OR (p.visibility='INTERCESSION' AND p.intercession_unit_id=:unit))";
-            args.put("unit", unitId);
+        if (status!=null) { where+=" AND p.status=:postStatus"; args.put("postStatus",status.name()); }
+        if (mine) where+=" AND p.author_id=:viewer";
+        else where+=" AND p.visibility<>'PRIVATE'";
+        if (!mine && !prayed && !answered && scope!=FeedScope.MEMBERS) {
+            where+=" AND cast(p.created_at AT TIME ZONE 'Asia/Seoul' as date)<=:today AND p.ends_on>=:today";
+            args.put("today",today);
         }
-        if (!categories.isEmpty()) {
-            where += " AND EXISTS (SELECT 1 FROM prayer_post_categories c WHERE c.prayer_id=p.prayer_id AND c.category IN (:categories))";
-            args.put("categories", categories);
+        if (scope==FeedScope.MEMBERS) {
+            where+=" AND EXISTS (SELECT 1 FROM unit_memberships author_member JOIN users v ON v.user_id=author_member.user_id"
+                + " WHERE author_member.unit_id=:unit AND v.user_id=p.author_id AND v.status='ACTIVE'"
+                + " AND author_member.ended_at IS NULL AND author_member.joined_at<=CURRENT_TIMESTAMP)";
         }
-        if (term != null) { where += " AND p.term=:term"; args.put("term",term); }
-        if (prayed || answered) where += " AND EXISTS (SELECT 1 FROM prayer_reactions pr WHERE pr.prayer_id=p.prayer_id AND pr.user_id=:viewer)";
-        if (answered) where += " AND p.status='ANSWERED'";
-        long total = count("SELECT count(*) FROM prayer_posts p" + where,args);
-        String order = " ORDER BY CASE WHEN p.status='ANSWERED' THEN " + (prayed ? "0 ELSE 1" : "1 ELSE 0") + " END,p.created_at DESC,p.prayer_id DESC";
-        Query q = bind(em.createNativeQuery("SELECT p.* FROM prayer_posts p" + where + order, PrayerPost.class),args);
+        if (authorId!=null) {
+            where+=" AND p.author_id=:author";
+            args.put("author",authorId);
+        }
+        where+=categoryAndTerm(args,categories,term);
+        if (prayed || answered) where+=" AND p.author_id<>:viewer AND EXISTS (SELECT 1 FROM prayer_reactions pr WHERE pr.prayer_id=p.prayer_id AND pr.user_id=:viewer)";
+        if (answered) where+=" AND p.status='ANSWERED'";
+        long total=count("SELECT count(*) FROM prayer_posts p"+where,args);
+        String order=prayed
+            ? " ORDER BY (SELECT max(pr.created_at) FROM prayer_reactions pr WHERE pr.prayer_id=p.prayer_id AND pr.user_id=:viewer) DESC,p.prayer_id DESC"
+            : " ORDER BY p.created_at DESC,p.prayer_id DESC";
+        Query q=bind(em.createNativeQuery("SELECT p.* FROM prayer_posts p"+where+order,PrayerPost.class),args);
         q.setFirstResult(Math.multiplyExact(page,size)); q.setMaxResults(size);
-        @SuppressWarnings("unchecked") List<PrayerPost> posts = q.getResultList();
+        @SuppressWarnings("unchecked") List<PrayerPost> posts=q.getResultList();
         return new Selection(posts,total);
     }
 
@@ -190,20 +263,96 @@ class PrayerRepository {
     Map<Long,Metadata> metadata(List<PrayerPost> posts, long viewer, LocalDate today) {
         if (posts.isEmpty()) return Map.of();
         var result = new HashMap<Long,Metadata>();
-        for (var r : rows("""
-            SELECT p.prayer_id,u.name,coalesce(g.name,''),
-              (SELECT count(*) FROM prayer_reactions pr WHERE pr.prayer_id=p.prayer_id),
-              EXISTS(SELECT 1 FROM prayer_reactions pr WHERE pr.prayer_id=p.prayer_id AND pr.user_id=:viewer),
-              EXISTS(SELECT 1 FROM prayer_reactions pr WHERE pr.prayer_id=p.prayer_id AND pr.user_id=:viewer AND pr.prayed_on=:today),
-              (SELECT count(*) FROM prayer_hearts h WHERE h.prayer_id=p.prayer_id)
-            FROM prayer_posts p JOIN users u ON u.user_id=p.author_id
-            LEFT JOIN community_units g ON g.unit_id=coalesce(p.target_unit_id,p.intercession_unit_id)
-            WHERE p.prayer_id IN (:ids)
-            """, Map.of("viewer",viewer,"today",today,"ids",posts.stream().map(p -> p.id).toList()))) {
-            result.put(number(r[0]),new Metadata((String)r[1],(String)r[2],number(r[3]),(Boolean)r[4],(Boolean)r[5],number(r[6])));
-        }
+        String sql="""
+            SELECT p.prayer_id,concat(u.name,u.name_suffix),
+              coalesce((SELECT g.name FROM unit_memberships m JOIN community_units g ON g.unit_id=m.unit_id
+                WHERE m.user_id=u.user_id AND m.ended_at IS NULL AND m.joined_at<=CURRENT_TIMESTAMP
+                  AND g.unit_type IN ('CELL','NEWCOMER') AND g.status='ACTIVE' ORDER BY m.joined_at,g.unit_id LIMIT 1),
+                CASE WHEN role.code='CLERGY' THEN '목회자' ELSE '' END),
+              counts.total,counts.prayed,counts.today,
+              (SELECT count(*) FROM prayer_hearts h WHERE h.prayer_id=p.prayer_id),
+              counts.people,
+            """ + UNREAD + """
+            FROM prayer_posts p JOIN users u ON u.user_id=p.author_id JOIN roles role ON role.role_id=u.base_role_id
+            CROSS JOIN LATERAL (
+              SELECT count(*) total,count(DISTINCT user_id) people,
+                coalesce(bool_or(user_id=:viewer),false) prayed,
+                coalesce(bool_or(user_id=:viewer AND prayed_on=:today),false) today
+              FROM prayer_reactions WHERE prayer_id=p.prayer_id
+            ) counts WHERE p.prayer_id IN (:ids)
+            """;
+        for(var r:rows(sql, Map.of("viewer",viewer,"today",today,"ids",posts.stream().map(p -> p.id).toList())))
+            result.put(number(r[0]),new Metadata((String)r[1],(String)r[2],number(r[3]),(Boolean)r[4],(Boolean)r[5],
+                number(r[6]),number(r[7]),(Boolean)r[8]));
         return result;
     }
+
+    Map<Long,List<Share>> shares(List<PrayerPost> posts) {
+        Map<Long,List<Share>> result=new HashMap<>();
+        if (posts.isEmpty()) return result;
+        for (var post:posts) {
+            var first=new Share(Visibility.valueOf(post.visibility),
+                post.intercessionUnitId==null?post.targetUnitId:post.intercessionUnitId);
+            result.put(post.id,new ArrayList<>(List.of(first)));
+        }
+        for (var r:rows("SELECT prayer_id,visibility,unit_id FROM prayer_additional_shares WHERE prayer_id IN (:ids) ORDER BY unit_id",
+                Map.of("ids",posts.stream().map(p->p.id).toList())))
+            result.get(number(r[0])).add(new Share(Visibility.valueOf((String)r[1]),number(r[2])));
+        return result;
+    }
+
+    void replaceExtraShares(long id,List<Share> shares) {
+        bind(em.createNativeQuery("DELETE FROM prayer_additional_shares WHERE prayer_id=:id"),Map.of("id",id)).executeUpdate();
+        for (var share:shares.subList(1,shares.size()))
+            bind(em.createNativeQuery("INSERT INTO prayer_additional_shares(prayer_id,unit_id,visibility) VALUES (:id,:unit,:visibility)"),
+                Map.of("id",id,"unit",share.unitId(),"visibility",share.visibility().name())).executeUpdate();
+    }
+
+    List<Comment> comments(PrayerPost post) {
+        return rows("""
+            SELECT c.comment_id,c.author_id,concat(u.name,u.name_suffix),c.affiliation,c.content,c.created_at,c.is_anonymous
+            FROM prayer_comments c JOIN users u ON u.user_id=c.author_id
+            WHERE c.prayer_id=:id AND c.deleted_at IS NULL ORDER BY c.created_at,c.comment_id
+            """,Map.of("id",post.id)).stream().map(r -> {
+                boolean anonymous=(boolean)r[6];
+                var author=anonymous?new Author(0,"익명"):new Author(number(r[1]),(String)r[2]);
+                return new Comment(number(r[0]),author,anonymous?"":(String)r[3],(String)r[4],instant(r[5]),
+                    !anonymous && post.authorId==author.id());
+            }).toList();
+    }
+
+    Comment comment(PrayerPost post,Viewer viewer,CommentRequest request,Instant now) {
+        String affiliation=viewer.clergy()?"목회자":groups(viewer.id()).stream().findFirst().map(Group::name).orElse("");
+        var args=Map.of("id",post.id,"user",viewer.id(),"group",affiliation,
+            "text",request.content().strip(),"now",now,"request",request.requestId());
+        var row=rows("""
+            INSERT INTO prayer_comments(prayer_id,author_id,affiliation,content,created_at,updated_at,request_id)
+            VALUES (:id,:user,:group,:text,:now,:now,:request)
+            ON CONFLICT (prayer_id,author_id,request_id) DO UPDATE SET request_id=excluded.request_id
+            RETURNING comment_id,affiliation,content,created_at
+            """,args).getFirst();
+        return new Comment(number(row[0]),new Author(viewer.id(),viewer.name()),(String)row[1],(String)row[2],
+            instant(row[3]),post.authorId==viewer.id());
+    }
+
+    void markRead(long viewer,long id,long through) {
+        int changed=bind(em.createNativeQuery("""
+            INSERT INTO prayer_comment_reads(user_id,prayer_id,through_id)
+            SELECT :viewer,prayer_id,comment_id FROM prayer_comments
+            WHERE prayer_id=:id AND comment_id=:through AND deleted_at IS NULL
+            ON CONFLICT (user_id,prayer_id) DO UPDATE
+              SET through_id=greatest(prayer_comment_reads.through_id,excluded.through_id)
+            """),Map.of("viewer",viewer,"id",id,"through",through)).executeUpdate();
+        if (changed==0) throw PrayerException.notFound();
+    }
+
+    void clearInteractions(long id, Instant now) {
+        bind(em.createNativeQuery("UPDATE prayer_comments SET deleted_at=:now WHERE prayer_id=:id AND deleted_at IS NULL"),
+            Map.of("id",id,"now",now)).executeUpdate();
+        for (String table:List.of("prayer_reactions","prayer_comment_reads","prayer_additional_shares"))
+            bind(em.createNativeQuery("DELETE FROM "+table+" WHERE prayer_id=:id"), Map.of("id",id)).executeUpdate();
+    }
+
     boolean pray(long id, long viewer, LocalDate today, Instant now) {
         return bind(em.createNativeQuery("""
             INSERT INTO prayer_reactions(prayer_id,user_id,prayed_on,created_at)
@@ -218,32 +367,6 @@ class PrayerRepository {
         Number key = (Number)bind(em.createNativeQuery("INSERT INTO prayer_updates(prayer_id,update_type,content,created_at) VALUES (:id,:type,:text,:now) RETURNING update_id"),
             Map.of("id",id,"type",request.type().name(),"text",request.content(),"now",now)).getSingleResult();
         return new Update(key.longValue(),request.type().name(),request.content(),now);
-    }
-    String senderGroup(Viewer viewer, PrayerPost post) {
-        var shared = rows("""
-            SELECT u.name FROM community_units u
-            JOIN unit_memberships sender ON sender.unit_id=u.unit_id
-            JOIN unit_memberships author ON author.unit_id=u.unit_id
-            WHERE sender.user_id=:viewer AND author.user_id=:author
-              AND sender.ended_at IS NULL AND author.ended_at IS NULL
-              AND sender.joined_at<=CURRENT_TIMESTAMP AND author.joined_at<=CURRENT_TIMESTAMP
-              AND u.status='ACTIVE' AND u.unit_type IN ('CELL','NEWCOMER','MINISTRY')
-            ORDER BY CASE WHEN u.unit_type IN ('CELL','NEWCOMER') THEN 0 ELSE 1 END,sender.joined_at,u.unit_id
-            LIMIT 1
-            """,Map.of("viewer",viewer.id(),"author",post.authorId));
-        if (!shared.isEmpty()) return (String)shared.getFirst()[0];
-        if (viewer.clergy()) return "사역자";
-        boolean intercessor = count("""
-            SELECT count(*) FROM unit_memberships m JOIN community_units u ON u.unit_id=m.unit_id
-            WHERE m.user_id=:viewer AND m.ended_at IS NULL AND m.joined_at<=CURRENT_TIMESTAMP
-              AND u.status='ACTIVE' AND u.unit_type='INTERCESSION'
-            """, Map.of("viewer",viewer.id())) > 0;
-        return intercessor ? "중보기도팀" : "소속 그룹 없음";
-    }
-    Heart addHeart(long id, Viewer viewer, String group, String message, Instant now) {
-        Number key = (Number)bind(em.createNativeQuery("INSERT INTO prayer_hearts(prayer_id,sender_id,sender_group,message,created_at) VALUES (:id,:viewer,:group,:message,:now) RETURNING heart_id"),
-            Map.of("id",id,"viewer",viewer.id(),"group",group,"message",message,"now",now)).getSingleResult();
-        return new Heart(key.longValue(),new Author(viewer.id(),viewer.name()),group,message,now);
     }
     long heartCount(long id) { return count("SELECT count(*) FROM prayer_hearts WHERE prayer_id=:id",Map.of("id",id)); }
     List<Heart> hearts(long id, int page, int size) {

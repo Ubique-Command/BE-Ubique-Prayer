@@ -20,7 +20,7 @@ public class CorsConfig {
         // Browser API requests use credentials from the explicitly allowed origins.
         var prayerConfiguration = new CorsConfiguration();
         prayerConfiguration.setAllowedOrigins(origins);
-        prayerConfiguration.setAllowedMethods(List.of("GET", "POST", "PUT", "OPTIONS"));
+        prayerConfiguration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         prayerConfiguration.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         prayerConfiguration.setExposedHeaders(List.of("Location"));
         prayerConfiguration.setAllowCredentials(true);
